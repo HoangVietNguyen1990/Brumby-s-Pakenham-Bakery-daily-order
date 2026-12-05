@@ -66,6 +66,7 @@
     ordersSearch: '',
     productsSearch: '',
     productsCategory: 'All',
+    editingProductName: null,
     orders: [],
     products: [],
     staffList: [],
@@ -1068,25 +1069,101 @@
       return;
     }
 
-    listEl.innerHTML = filtered.map(p => `
-      <div class="catalog-item">
-        <div>
-          <div class="catalog-item-name">${escapeHtml(p.name)}</div>
-          <div class="catalog-item-cat">${escapeHtml(p.category)}</div>
+    const allCatOptions = ['Bread', 'Rolls', 'Hot Products', 'Savoury', 'Mini', 'Sweet', 'Sandwiches', 'Seasonal', 'Vegan', 'Other'];
+
+    listEl.innerHTML = filtered.map(p => {
+      if (state.editingProductName === p.name) {
+        const optsHtml = allCatOptions.map(c =>
+          `<option value="${escapeHtml(c)}" ${p.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`
+        ).join('');
+        return `
+          <div class="catalog-item">
+            <div class="catalog-edit-box">
+              <div class="catalog-edit-inputs">
+                <input type="text" class="edit-prod-name" value="${escapeHtml(p.name)}" />
+                <select class="edit-prod-cat">${optsHtml}</select>
+              </div>
+              <div class="catalog-edit-btns">
+                <button type="button" class="btn-mini-cancel" data-cancel-edit>Cancel</button>
+                <button type="button" class="btn-mini-save" data-save-edit="${escapeHtml(p.name)}">Save</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="catalog-item">
+          <div>
+            <div class="catalog-item-name">${escapeHtml(p.name)}</div>
+            <div class="catalog-item-cat">${escapeHtml(p.category)}</div>
+          </div>
+          <div class="catalog-item-actions">
+            <button type="button" class="btn-edit" data-edit-prod="${escapeHtml(p.name)}" aria-label="Edit ${escapeHtml(p.name)}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+              </svg>
+            </button>
+            <button type="button" class="btn-trash" data-del-prod="${escapeHtml(p.name)}" aria-label="Delete ${escapeHtml(p.name)}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+              </svg>
+            </button>
+          </div>
         </div>
-        <button type="button" class="btn-trash" data-del-prod="${escapeHtml(p.name)}" aria-label="Delete ${escapeHtml(p.name)}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
-          </svg>
-        </button>
-      </div>
-    `).join('');
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-edit-prod]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.editingProductName = btn.dataset.editProd;
+        renderProductsTab();
+        const inp = listEl.querySelector('.edit-prod-name');
+        if (inp) { inp.focus(); inp.select(); }
+      });
+    });
+
+    listEl.querySelectorAll('[data-cancel-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.editingProductName = null;
+        renderProductsTab();
+      });
+    });
+
+    listEl.querySelectorAll('[data-save-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const oldName = btn.dataset.saveEdit;
+        const box = btn.closest('.catalog-edit-box');
+        const newName = box.querySelector('.edit-prod-name').value.trim();
+        const newCat = box.querySelector('.edit-prod-cat').value;
+        if (!newName) {
+          box.querySelector('.edit-prod-name').classList.add('invalid');
+          return;
+        }
+        const dup = state.products.some(
+          p => p.name !== oldName && p.name.toLowerCase() === newName.toLowerCase()
+        );
+        if (dup) {
+          showToast(`"${newName}" already exists.`);
+          return;
+        }
+        const target = state.products.find(p => p.name === oldName);
+        if (target) {
+          target.name = newName;
+          target.category = newCat;
+          state.editingProductName = null;
+          persistProducts(true);
+          renderProductsTab();
+          showToast(`Updated "${newName}"`);
+        }
+      });
+    });
 
     listEl.querySelectorAll('[data-del-prod]').forEach(btn => {
       btn.addEventListener('click', () => {
         const name = btn.dataset.delProd;
         if (confirm(`Remove "${name}" from the product catalog?`)) {
           state.products = state.products.filter(p => p.name !== name);
+          if (state.editingProductName === name) state.editingProductName = null;
           persistProducts(true);
           renderProductsTab();
           showToast(`Removed "${name}"`);

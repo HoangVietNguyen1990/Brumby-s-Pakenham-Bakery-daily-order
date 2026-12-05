@@ -950,13 +950,20 @@ textarea {
   color: var(--brand-sage);
 }
 
+.catalog-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-edit,
 .btn-trash {
   width: 38px;
   height: 38px;
   border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-white);
-  color: var(--danger);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -964,9 +971,64 @@ textarea {
   flex-shrink: 0;
 }
 
+.btn-edit {
+  color: var(--brand-green);
+}
+
+.btn-edit:active {
+  background: var(--brand-green-soft);
+  border-color: var(--brand-green);
+}
+
+.btn-trash {
+  color: var(--danger);
+}
+
 .btn-trash:active {
   background: var(--danger-soft);
   border-color: var(--danger);
+}
+
+.catalog-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.catalog-edit-inputs {
+  display: grid;
+  grid-template-columns: 1fr 122px;
+  gap: 6px;
+}
+
+.catalog-edit-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.btn-mini-save,
+.btn-mini-cancel {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 36px;
+}
+
+.btn-mini-save {
+  background: var(--brand-green);
+  color: #FFFFFF;
+  border: none;
+}
+
+.btn-mini-cancel {
+  background: var(--surface-white);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
 }
 
 /* =========================================
