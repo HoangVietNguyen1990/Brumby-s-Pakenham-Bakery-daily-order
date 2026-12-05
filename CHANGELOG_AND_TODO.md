@@ -1,0 +1,26 @@
+# TODO & Changelog — Brumby's Bakery Order Manager
+
+## TODO (Tiến độ thực hiện)
+
+- [x] Khảo sát yêu cầu nghiệp vụ (English UI, Mobile-First, Order_No tự tăng, Excel DB, Staff Mode & Baker Mode).
+- [x] Kiểm tra truy xuất thực tế danh sách bánh & bảng màu chính thức từ `brumbys.com.au` (104 sản phẩm / 9 danh mục).
+- [x] Thiết kế flowchart luồng hoạt động của ứng dụng.
+- [x] Tạo file Excel database mẫu (`orders_database.xlsx`) gồm 2 sheet `Orders` & `Order_Items`.
+- [x] Khởi tạo bộ tài liệu luật & quy trình (`PROJECT_RULES.md`, `WORKFLOW_PROCESS.md`, `CHANGELOG_AND_TODO.md`).
+- [x] Thiết kế 5 màn hình Mobile-First UI trên Figma (`https://www.figma.com/design/VK18cCDlOSr4anAP7TF3nM`).
+- [x] Tạo `products.js` chứa toàn bộ 103 sản phẩm Brumby's Bakery trích xuất từ website chính thức (`brumbys.com.au`).
+- [x] Xây dựng `index.html` & `styles.css` chuẩn Mobile-First theo theme Brumby's Bakery (có bản in A4 `@media print`).
+- [x] Lập trình `app.js` (New Order + gợi ý tự động, Orders Staff/Baker Mode, Products Add/Search/Delete, Excel DB Export/Import & Print Daily Sheet).
+- [x] Kiểm thử toàn diện trên trình duyệt (viewport di động `390×844`) — 0 lỗi console, toàn bộ luồng PASS.
+
+---
+
+## Changelog
+
+### 2026-12-05
+- **Staff Dropdown**: Chuyển trường `Order Taken By` sang thanh đổ xuống (`<select>`) chứa toàn bộ 16 nhân viên từ `roster.happyrolly` (`Service Staff`, `Store Owners`, `Bakery Staff`) + tùy chọn `Other`.
+- **App Release v1.0**: Hoàn thiện ứng dụng `index.html`, `styles.css`, `products.js` (103 sản phẩm Brumby's Bakery), `app.js` theo đúng 5 màn hình Figma; kiểm thử đạt 100% ở kích thước di động `390×844`.
+- **UI Design**: Thiết kế 5 màn hình Mobile-First trên Figma (`Brumby's Bakery Order Manager — Mobile UI`).
+- **Docs**: Tạo `PROJECT_RULES.md`, `WORKFLOW_PROCESS.md`, và `CHANGELOG_AND_TODO.md` để lưu toàn bộ quy tắc và quy trình dự án.
+- **Database**: Tạo file mẫu `orders_database.xlsx` (6 đơn mẫu, 17 dòng bánh, phân bố trước và sau 11:00 AM).
+- **Research**: Xác nhận truy xuất thành công 104 sản phẩm từ `brumbys.com.au` và bảng màu chính thức (`#436026`, `#8A946B`, `#F7F5F0`, `#231F20`).

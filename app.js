@@ -1,0 +1,1658 @@
+/* =========================================================
+   Brumby's Bakery Order Manager — Core Application Logic
+========================================================= */
+
+(function () {
+  'use strict';
+
+  const STORAGE_KEYS = {
+    ORDERS: 'brumbys_orders_v1',
+    PRODUCTS: 'brumbys_products_v1',
+    STAFF: 'brumbys_staff_v1',
+    UNSAVED: 'brumbys_unsaved_v1',
+  };
+
+  const DEFAULT_ROWS = 4;
+  const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
+  const LOAF_SLICES = ['Sandwich', 'Toast'];
+  const ROLL_UNITS = ['Each', '6-Pack'];
+  const ITEM_UNITS = ['Each', '4-Pack', '6-Pack', 'Dozen', 'Pack'];
+
+  function isBreadRoll(productName) {
+    const name = String(productName || '').trim();
+    if (!name || /sausage|spinach|feta/i.test(name)) return false;
+    return findProductCategory(name) === 'Rolls' || /\broll(s)?\b/i.test(name);
+  }
+
+  function isBreadLoaf(productName) {
+    const name = String(productName || '').trim();
+    if (!name) return false;
+    return findProductCategory(name) === 'Bread' || /\b(loaf|loaves|vienna|cob|batard|sourdough)\b/i.test(name);
+  }
+
+  function formatItemDisplay(it) {
+    const unitPart = it.unit && it.unit !== 'Each' ? ` (${it.unit})` : '';
+    const optPart = it.option ? ` [${it.option}]` : '';
+    return `${it.productName}${optPart}${unitPart}`;
+  }
+
+  // Staff list synced from roster.happyrolly (Brumby's Pakenham employees.csv)
+  const ROSTER_STAFF = [
+    { name: 'Aimi', team: 'Service Staff' },
+    { name: 'Ainsley Mactier', team: 'Service Staff' },
+    { name: 'Amy', team: 'Service Staff' },
+    { name: 'Anastasia', team: 'Service Staff' },
+    { name: 'Elizabeth', team: 'Service Staff' },
+    { name: 'Esther Amataiti', team: 'Service Staff' },
+    { name: 'Jack', team: 'Service Staff' },
+    { name: 'Jude', team: 'Service Staff' },
+    { name: 'Olivia', team: 'Service Staff' },
+    { name: 'Shaelyn', team: 'Service Staff' },
+    { name: 'Stella', team: 'Service Staff' },
+    { name: 'Violet', team: 'Service Staff' },
+    { name: 'Jane', team: 'Store Owners' },
+    { name: 'Viet', team: 'Store Owners' },
+    { name: 'Aroha', team: 'Bakery Staff' },
+    { name: 'Robert', team: 'Bakery Staff' },
+  ];
+
+  // Application State
+  const state = {
+    activeTab: 'new',
+    ordersMode: 'staff',       // 'staff' | 'baker'
+    bakerFilter: 'split',      // 'split' | 'before' | 'after'
+    printMode: 'staff',        // 'staff' | 'baker'
+    selectedDate: getTodayISO(),
+    ordersSearch: '',
+    productsSearch: '',
+    productsCategory: 'All',
+    orders: [],
+    products: [],
+    staffList: [],
+    unsavedCount: 0,
+    expandedBakerProducts: new Set(),
+  };
+
+  // =========================================================
+  // Utilities
+  // =========================================================
+  function getTodayISO(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function shiftISO(iso, deltaDays) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + deltaDays);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatDisplayDate(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString('en-AU', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function formatShortDate(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString('en-AU', { day: '2-digit', month: 'short' });
+  }
+
+  function formatTime12h(hhmm) {
+    if (!hhmm || !hhmm.includes(':')) return hhmm || '';
+    const [hStr, mStr] = hhmm.split(':');
+    let h = parseInt(hStr, 10);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return `${String(h).padStart(2, '0')}:${mStr} ${ampm}`;
+  }
+
+  function getHourBucketLabel(hhmm) {
+    if (!hhmm || !hhmm.includes(':')) return 'Unspecified Time';
+    const h24 = parseInt(hhmm.split(':')[0], 10);
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    const hStr = String(h12).padStart(2, '0');
+    return `${hStr}:00 – ${hStr}:59 ${ampm}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function nowTimestamp() {
+    const d = new Date();
+    const date = getTodayISO();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${date} ${hh}:${mm}`;
+  }
+
+  function getNextOrderNo() {
+    let maxNum = 0;
+    for (const o of state.orders) {
+      const m = String(o.orderNo || '').match(/(\d+)/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    return `ORD-${String(maxNum + 1).padStart(4, '0')}`;
+  }
+
+  function findProductCategory(productName) {
+    const lower = String(productName || '').trim().toLowerCase();
+    const found = state.products.find(p => p.name.toLowerCase() === lower);
+    return found ? found.category : 'Custom';
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  // =========================================================
+  // Persistence (localStorage)
+  // =========================================================
+  function loadState() {
+    try {
+      const savedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
+      state.orders = savedOrders ? JSON.parse(savedOrders) : [];
+    } catch {
+      state.orders = [];
+    }
+
+    try {
+      const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
+      if (savedProducts) {
+        state.products = JSON.parse(savedProducts);
+      } else {
+        state.products = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
+          ? window.DEFAULT_BRUMBYS_PRODUCTS.map(p => ({ ...p }))
+          : [];
+      }
+    } catch {
+      state.products = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
+        ? window.DEFAULT_BRUMBYS_PRODUCTS.map(p => ({ ...p }))
+        : [];
+    }
+
+    try {
+      const savedStaff = localStorage.getItem(STORAGE_KEYS.STAFF);
+      state.staffList = savedStaff ? JSON.parse(savedStaff) : ['Emily', 'Liam'];
+    } catch {
+      state.staffList = ['Emily', 'Liam'];
+    }
+
+    state.unsavedCount = parseInt(localStorage.getItem(STORAGE_KEYS.UNSAVED) || '0', 10) || 0;
+  }
+
+  function persistOrders(incrementUnsaved = false) {
+    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
+    if (incrementUnsaved) {
+      state.unsavedCount += 1;
+      localStorage.setItem(STORAGE_KEYS.UNSAVED, String(state.unsavedCount));
+    }
+    updateHeaderAndBadges();
+  }
+
+  function persistProducts(incrementUnsaved = false) {
+    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(state.products));
+    if (incrementUnsaved) {
+      state.unsavedCount += 1;
+      localStorage.setItem(STORAGE_KEYS.UNSAVED, String(state.unsavedCount));
+    }
+    updateHeaderAndBadges();
+  }
+
+  function persistStaff() {
+    localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(state.staffList));
+  }
+
+  function markSynced() {
+    state.unsavedCount = 0;
+    localStorage.setItem(STORAGE_KEYS.UNSAVED, '0');
+    updateHeaderAndBadges();
+    renderDbTab();
+  }
+
+  // =========================================================
+  // Fuzzy / Smart Product Search
+  // =========================================================
+  function searchProducts(query, limit = 8) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) {
+      return state.products.slice(0, limit);
+    }
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = [];
+
+    for (const p of state.products) {
+      const nameL = p.name.toLowerCase();
+      const catL = p.category.toLowerCase();
+      let score = 0;
+
+      if (nameL === q) score = 1000;
+      else if (nameL.startsWith(q)) score = 800;
+      else if (nameL.includes(' ' + q)) score = 700;
+      else if (nameL.includes(q)) score = 600;
+      else if (tokens.every(t => nameL.includes(t) || catL.includes(t))) {
+        score = 500 + tokens.filter(t => nameL.includes(t)).length * 25;
+      } else {
+        // Lightweight subsequence fuzzy match
+        let qi = 0;
+        for (let i = 0; i < nameL.length && qi < q.length; i++) {
+          if (nameL[i] === q[qi]) qi++;
+        }
+        if (qi === q.length) score = 200;
+      }
+
+      if (score > 0) {
+        scored.push({ product: p, score });
+      }
+    }
+
+    scored.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+    return scored.slice(0, limit).map(s => s.product);
+  }
+
+  // =========================================================
+  // Header & Navigation
+  // =========================================================
+  function switchTab(tabId) {
+    state.activeTab = tabId;
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById(`tab-${tabId}`).classList.add('active');
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === tabId);
+    });
+
+    if (tabId === 'orders') renderOrdersTab();
+    if (tabId === 'products') renderProductsTab();
+    if (tabId === 'db') renderDbTab();
+
+    updateHeaderAndBadges();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function updateHeaderAndBadges() {
+    const titleEl = document.getElementById('header-title');
+    const badgeEl = document.getElementById('header-badge');
+    const nextId = getNextOrderNo();
+
+    badgeEl.classList.remove('amber');
+
+    if (state.activeTab === 'new') {
+      titleEl.textContent = 'New Customer Order';
+      badgeEl.textContent = nextId;
+    } else if (state.activeTab === 'orders') {
+      const dayOrders = getFilteredOrdersForDate(state.selectedDate);
+      if (state.ordersMode === 'baker') {
+        const totalQty = dayOrders.reduce((sum, o) => sum + (Number(o.totalQty) || 0), 0);
+        titleEl.textContent = 'Bake Sheet Summary';
+        badgeEl.textContent = `${totalQty} items`;
+        badgeEl.classList.add('amber');
+      } else {
+        titleEl.textContent = 'Daily Orders';
+        badgeEl.textContent = `${dayOrders.length} ${dayOrders.length === 1 ? 'order' : 'orders'}`;
+      }
+    } else if (state.activeTab === 'products') {
+      titleEl.textContent = 'Manage Products';
+      badgeEl.textContent = `${state.products.length} items`;
+    } else if (state.activeTab === 'db') {
+      titleEl.textContent = 'Excel Database';
+      if (state.unsavedCount > 0) {
+        badgeEl.textContent = `${state.unsavedCount} unsaved`;
+        badgeEl.classList.add('amber');
+      } else {
+        badgeEl.textContent = 'Synced';
+      }
+    }
+
+    // Update Save CTA button text
+    const saveBtn = document.getElementById('btn-save-order');
+    if (saveBtn) saveBtn.textContent = `Save Order (#${nextId})`;
+
+    // Update unsaved dot on Bottom Nav Excel DB tab
+    const dot = document.getElementById('nav-unsaved-dot');
+    if (dot) dot.classList.toggle('hidden', state.unsavedCount === 0);
+  }
+
+  // =========================================================
+  // TAB 1: NEW ORDER & INLINE AUTOCOMPLETE
+  // =========================================================
+  function renderStaffDropdown() {
+    const select = document.getElementById('taken-by');
+    const customInput = document.getElementById('taken-by-custom');
+    const savedLast = localStorage.getItem(STORAGE_KEYS.STAFF) || '';
+
+    select.innerHTML = '<option value="">Select staff member...</option>';
+
+    const teamOrder = ['Service Staff', 'Store Owners', 'Bakery Staff'];
+    for (const team of teamOrder) {
+      const members = ROSTER_STAFF.filter(s => s.team === team);
+      if (!members.length) continue;
+      const grp = document.createElement('optgroup');
+      grp.label = team;
+      for (const m of members) {
+        const opt = document.createElement('option');
+        opt.value = m.name;
+        opt.textContent = m.name;
+        grp.appendChild(opt);
+      }
+      select.appendChild(grp);
+    }
+
+    const otherOpt = document.createElement('option');
+    otherOpt.value = '__other__';
+    otherOpt.textContent = 'Other (Type name)...';
+    select.appendChild(otherOpt);
+
+    if (savedLast && ROSTER_STAFF.some(s => s.name === savedLast)) {
+      select.value = savedLast;
+    }
+
+    select.addEventListener('change', () => {
+      select.classList.remove('invalid');
+      const isOther = select.value === '__other__';
+      customInput.classList.toggle('hidden', !isOther);
+      if (isOther) {
+        customInput.focus();
+      } else if (select.value) {
+        localStorage.setItem(STORAGE_KEYS.STAFF, select.value);
+      }
+    });
+
+    customInput.addEventListener('input', () => customInput.classList.remove('invalid'));
+  }
+
+  function createOrderItemRow(qtyVal = '', prodVal = '', unitVal = 'Each', optionVal = '') {
+    const wrap = document.createElement('div');
+    wrap.className = 'item-row-wrap';
+
+    const row = document.createElement('div');
+    row.className = 'item-row';
+
+    const qtyInput = document.createElement('input');
+    qtyInput.type = 'number';
+    qtyInput.inputMode = 'numeric';
+    qtyInput.min = '1';
+    qtyInput.placeholder = 'Qty';
+    qtyInput.className = 'item-qty';
+    qtyInput.value = qtyVal;
+
+    const unitSelect = document.createElement('select');
+    unitSelect.className = 'item-unit';
+    unitSelect.setAttribute('aria-label', 'Unit');
+    ITEM_UNITS.forEach(u => {
+      const opt = document.createElement('option');
+      opt.value = u;
+      opt.textContent = u;
+      unitSelect.appendChild(opt);
+    });
+    unitSelect.value = ITEM_UNITS.includes(unitVal) ? unitVal : 'Each';
+
+    const prodInput = document.createElement('input');
+    prodInput.type = 'text';
+    prodInput.placeholder = 'Type bakery item...';
+    prodInput.autocomplete = 'off';
+    prodInput.className = 'item-prod-input';
+    prodInput.value = prodVal;
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-remove-row';
+    delBtn.setAttribute('aria-label', 'Remove item row');
+    delBtn.textContent = '×';
+
+    // Roll / Loaf Options Bar (Topping for rolls & loaves + Slice for loaves)
+    const optionsBar = document.createElement('div');
+    optionsBar.className = 'item-options-bar hidden';
+    optionsBar.dataset.selectedTopping = '';
+    optionsBar.dataset.selectedSlice = '';
+
+    const toppingGroup = document.createElement('div');
+    toppingGroup.style.display = 'flex';
+    toppingGroup.style.flexWrap = 'wrap';
+    toppingGroup.style.alignItems = 'center';
+    toppingGroup.style.gap = '6px';
+    toppingGroup.style.width = '100%';
+
+    const optLbl = document.createElement('span');
+    optLbl.className = 'item-options-label';
+    optLbl.textContent = 'Topping:';
+    toppingGroup.appendChild(optLbl);
+
+    SEED_TOPPINGS.forEach(topping => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'opt-chip';
+      btn.textContent = topping;
+      btn.addEventListener('click', () => {
+        const already = optionsBar.dataset.selectedTopping === topping;
+        optionsBar.dataset.selectedTopping = already ? '' : topping;
+        toppingGroup.querySelectorAll('.opt-chip').forEach(c => {
+          c.classList.toggle('active', c.textContent === optionsBar.dataset.selectedTopping);
+        });
+      });
+      toppingGroup.appendChild(btn);
+    });
+
+    const sliceGroup = document.createElement('div');
+    sliceGroup.className = 'hidden';
+    sliceGroup.style.display = 'flex';
+    sliceGroup.style.flexWrap = 'wrap';
+    sliceGroup.style.alignItems = 'center';
+    sliceGroup.style.gap = '6px';
+    sliceGroup.style.width = '100%';
+
+    const sliceLbl = document.createElement('span');
+    sliceLbl.className = 'item-options-label';
+    sliceLbl.textContent = 'Slice:';
+    sliceGroup.appendChild(sliceLbl);
+
+    LOAF_SLICES.forEach(slice => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'opt-chip';
+      btn.textContent = slice;
+      btn.addEventListener('click', () => {
+        const already = optionsBar.dataset.selectedSlice === slice;
+        optionsBar.dataset.selectedSlice = already ? '' : slice;
+        sliceGroup.querySelectorAll('.opt-chip').forEach(c => {
+          c.classList.toggle('active', c.textContent === optionsBar.dataset.selectedSlice);
+        });
+      });
+      sliceGroup.appendChild(btn);
+    });
+
+    optionsBar.appendChild(toppingGroup);
+    optionsBar.appendChild(sliceGroup);
+
+    function syncRollOptionsVisibility() {
+      const isRoll = isBreadRoll(prodInput.value);
+      const isLoaf = isBreadLoaf(prodInput.value);
+      const showAny = isRoll || isLoaf;
+      optionsBar.classList.toggle('hidden', !showAny);
+      sliceGroup.classList.toggle('hidden', !isLoaf);
+
+      // Update unit choices: Rolls only allow Each and 6-Pack
+      const allowedUnits = isRoll ? ROLL_UNITS : ITEM_UNITS;
+      const prevUnit = unitSelect.value;
+      unitSelect.innerHTML = '';
+      allowedUnits.forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = u;
+        unitSelect.appendChild(opt);
+      });
+      unitSelect.value = allowedUnits.includes(prevUnit) ? prevUnit : 'Each';
+
+      if (!showAny) {
+        optionsBar.dataset.selectedTopping = '';
+        optionsBar.dataset.selectedSlice = '';
+        optionsBar.querySelectorAll('.opt-chip').forEach(c => c.classList.remove('active'));
+      } else if (!isLoaf) {
+        optionsBar.dataset.selectedSlice = '';
+        sliceGroup.querySelectorAll('.opt-chip').forEach(c => c.classList.remove('active'));
+      }
+    }
+
+    const menu = document.createElement('div');
+    menu.className = 'autocomplete-menu hidden';
+
+    let highlightedIdx = -1;
+
+    function closeMenu() {
+      menu.classList.add('hidden');
+      highlightedIdx = -1;
+    }
+
+    function selectProduct(prod) {
+      prodInput.value = prod.name;
+      prodInput.classList.remove('invalid');
+      if (!qtyInput.value || parseInt(qtyInput.value, 10) < 1) {
+        qtyInput.value = '1';
+      }
+      syncRollOptionsVisibility();
+      closeMenu();
+      updateOrderTotalPill();
+    }
+
+    function openSuggestions() {
+      // Close any other open menus
+      document.querySelectorAll('.autocomplete-menu').forEach(m => {
+        if (m !== menu) m.classList.add('hidden');
+      });
+
+      const matches = searchProducts(prodInput.value, 8);
+      menu.innerHTML = '';
+      highlightedIdx = -1;
+
+      if (matches.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ac-empty';
+        empty.textContent = `No catalog match — will use "${prodInput.value.trim()}" as custom item`;
+        menu.appendChild(empty);
+      } else {
+        matches.forEach((p, idx) => {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'ac-option' + (idx === 0 ? ' highlighted' : '');
+          opt.innerHTML = `<span class="ac-name">${escapeHtml(p.name)}</span><span class="ac-cat">${escapeHtml(p.category)}</span>`;
+          opt.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            selectProduct(p);
+          });
+          opt.addEventListener('click', () => selectProduct(p));
+          menu.appendChild(opt);
+        });
+        highlightedIdx = 0;
+      }
+
+      menu.classList.remove('hidden');
+    }
+
+    prodInput.addEventListener('focus', openSuggestions);
+    prodInput.addEventListener('input', () => {
+      prodInput.classList.remove('invalid');
+      syncRollOptionsVisibility();
+      openSuggestions();
+      updateOrderTotalPill();
+    });
+
+    prodInput.addEventListener('keydown', (e) => {
+      if (menu.classList.contains('hidden')) return;
+      const options = menu.querySelectorAll('.ac-option');
+      if (!options.length) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightedIdx = (highlightedIdx + 1) % options.length;
+        options.forEach((o, i) => o.classList.toggle('highlighted', i === highlightedIdx));
+        options[highlightedIdx].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightedIdx = (highlightedIdx - 1 + options.length) % options.length;
+        options.forEach((o, i) => o.classList.toggle('highlighted', i === highlightedIdx));
+        options[highlightedIdx].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && highlightedIdx >= 0) {
+        e.preventDefault();
+        options[highlightedIdx].click();
+      } else if (e.key === 'Escape') {
+        closeMenu();
+      }
+    });
+
+    prodInput.addEventListener('blur', () => {
+      setTimeout(closeMenu, 180);
+    });
+
+    qtyInput.addEventListener('input', () => {
+      qtyInput.classList.remove('invalid');
+      updateOrderTotalPill();
+    });
+
+    delBtn.addEventListener('click', () => {
+      const list = document.getElementById('order-items-list');
+      if (list.children.length > 1) {
+        wrap.remove();
+      } else {
+        qtyInput.value = '';
+        prodInput.value = '';
+        unitSelect.value = 'Each';
+        syncRollOptionsVisibility();
+      }
+      updateOrderTotalPill();
+    });
+
+    row.appendChild(qtyInput);
+    row.appendChild(unitSelect);
+    row.appendChild(prodInput);
+    row.appendChild(delBtn);
+    wrap.appendChild(row);
+    wrap.appendChild(optionsBar);
+    wrap.appendChild(menu);
+
+    syncRollOptionsVisibility();
+    return wrap;
+  }
+
+  function resetOrderRows() {
+    const list = document.getElementById('order-items-list');
+    list.innerHTML = '';
+    for (let i = 0; i < DEFAULT_ROWS; i++) {
+      list.appendChild(createOrderItemRow());
+    }
+    updateOrderTotalPill();
+  }
+
+  function updateOrderTotalPill() {
+    const rows = document.querySelectorAll('#order-items-list .item-row');
+    let total = 0;
+    rows.forEach(r => {
+      const q = parseInt(r.querySelector('.item-qty').value, 10);
+      const p = r.querySelector('.item-prod-input').value.trim();
+      if (p && q > 0) total += q;
+    });
+    document.getElementById('order-total-pill').textContent = `${total} ${total === 1 ? 'item' : 'items'}`;
+  }
+
+  function handleSaveOrder(e) {
+    e.preventDefault();
+    const errBox = document.getElementById('form-error');
+    errBox.classList.add('hidden');
+
+    const custNameEl = document.getElementById('cust-name');
+    const phoneEl = document.getElementById('cust-phone');
+    const dateEl = document.getElementById('delivery-date');
+    const timeEl = document.getElementById('delivery-time');
+    const takenByEl = document.getElementById('taken-by');
+    const takenByCustomEl = document.getElementById('taken-by-custom');
+    const notesEl = document.getElementById('order-notes');
+
+    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl].forEach(el => el.classList.remove('invalid'));
+
+    const isOtherStaff = takenByEl.value === '__other__';
+    const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
+
+    const missing = [];
+    if (!custNameEl.value.trim()) { custNameEl.classList.add('invalid'); missing.push('Customer Name'); }
+    if (!phoneEl.value.trim()) { phoneEl.classList.add('invalid'); missing.push('Phone'); }
+    if (!dateEl.value) { dateEl.classList.add('invalid'); missing.push('Delivery Date'); }
+    if (!timeEl.value) { timeEl.classList.add('invalid'); missing.push('Delivery Time'); }
+    if (!resolvedStaff) {
+      (isOtherStaff ? takenByCustomEl : takenByEl).classList.add('invalid');
+      missing.push('Order Taken By');
+    }
+
+    const items = [];
+    let itemError = false;
+    const wraps = document.querySelectorAll('#order-items-list .item-row-wrap');
+    wraps.forEach(w => {
+      const qEl = w.querySelector('.item-qty');
+      const uEl = w.querySelector('.item-unit');
+      const pEl = w.querySelector('.item-prod-input');
+      const optBar = w.querySelector('.item-options-bar');
+      qEl.classList.remove('invalid');
+      pEl.classList.remove('invalid');
+
+      const q = parseInt(qEl.value, 10);
+      const u = uEl ? uEl.value : 'Each';
+      const p = pEl.value.trim();
+      const optParts = [];
+      if (optBar && !optBar.classList.contains('hidden')) {
+        if (optBar.dataset.selectedTopping) optParts.push(optBar.dataset.selectedTopping);
+        if (optBar.dataset.selectedSlice) optParts.push(optBar.dataset.selectedSlice);
+      }
+      const opt = optParts.join(', ');
+
+      if (p && (!q || q < 1)) {
+        qEl.classList.add('invalid');
+        itemError = true;
+      } else if (!p && q > 0) {
+        pEl.classList.add('invalid');
+        itemError = true;
+      } else if (p && q > 0) {
+        items.push({
+          lineNo: items.length + 1,
+          quantity: q,
+          unit: u,
+          productName: p,
+          option: opt,
+          category: findProductCategory(p),
+        });
+      }
+    });
+
+    if (missing.length > 0) {
+      errBox.textContent = `Please fill in required fields: ${missing.join(', ')}.`;
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if (itemError) {
+      errBox.textContent = 'Please check item rows — each item needs both a quantity (≥ 1) and a product name.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if (items.length === 0) {
+      errBox.textContent = 'Please add at least 1 bakery item to the order.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
+    const orderNo = getNextOrderNo();
+    const totalQty = items.reduce((sum, it) => sum + it.quantity, 0);
+    const staffName = resolvedStaff;
+
+    const newOrder = {
+      orderNo,
+      deliveryDate: dateEl.value,
+      deliveryTime: timeEl.value,
+      customerName: custNameEl.value.trim(),
+      phone: phoneEl.value.trim(),
+      takenBy: staffName,
+      notes: notesEl.value.trim(),
+      totalQty,
+      createdAt: nowTimestamp(),
+      items,
+    };
+
+    state.orders.push(newOrder);
+    persistOrders(true);
+
+    if (!isOtherStaff && staffName) {
+      localStorage.setItem(STORAGE_KEYS.STAFF, staffName);
+    }
+
+    // Reset customer fields & 4 rows (keep date & takenBy for fast consecutive entry)
+    custNameEl.value = '';
+    phoneEl.value = '';
+    notesEl.value = '';
+    resetOrderRows();
+    updateHeaderAndBadges();
+
+    showToast(`Saved ${orderNo} (${totalQty} items)`);
+  }
+
+  // =========================================================
+  // TAB 2: VIEW ORDERS (STAFF MODE & BAKER MODE)
+  // =========================================================
+  function getFilteredOrdersForDate(dateISO, searchQuery = '') {
+    const q = String(searchQuery || '').trim().toLowerCase();
+    return state.orders
+      .filter(o => o.deliveryDate === dateISO)
+      .filter(o => {
+        if (!q) return true;
+        return (
+          String(o.orderNo).toLowerCase().includes(q) ||
+          String(o.customerName).toLowerCase().includes(q) ||
+          String(o.phone).toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a.deliveryTime || '99:99').localeCompare(b.deliveryTime || '99:99') || a.orderNo.localeCompare(b.orderNo));
+  }
+
+  function renderOrdersTab() {
+    const picker = document.getElementById('orders-date-picker');
+    picker.value = state.selectedDate;
+
+    const today = getTodayISO(0);
+    const tomorrow = getTodayISO(1);
+    document.getElementById('btn-date-today').classList.toggle('active', state.selectedDate === today);
+    document.getElementById('btn-date-tomorrow').classList.toggle('active', state.selectedDate === tomorrow);
+
+    document.getElementById('mode-btn-staff').classList.toggle('active', state.ordersMode === 'staff');
+    document.getElementById('mode-btn-baker').classList.toggle('active', state.ordersMode === 'baker');
+
+    const staffView = document.getElementById('staff-mode-view');
+    const bakerView = document.getElementById('baker-mode-view');
+
+    const dayOrders = getFilteredOrdersForDate(state.selectedDate, state.ordersSearch);
+
+    if (state.ordersMode === 'staff') {
+      staffView.classList.remove('hidden');
+      bakerView.classList.add('hidden');
+      renderStaffMode(dayOrders);
+    } else {
+      staffView.classList.add('hidden');
+      bakerView.classList.remove('hidden');
+      renderBakerMode(dayOrders);
+    }
+
+    updateHeaderAndBadges();
+  }
+
+  function renderStaffMode(orders) {
+    const container = document.getElementById('staff-mode-view');
+    if (orders.length === 0) {
+      container.innerHTML = `<div class="empty-state">No orders found for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.</div>`;
+      return;
+    }
+
+    // Group orders by hour bucket
+    const groups = new Map();
+    for (const o of orders) {
+      const key = (o.deliveryTime || '99:99').slice(0, 2);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(o);
+    }
+
+    let html = '';
+    for (const [, list] of groups.entries()) {
+      const hourLabel = getHourBucketLabel(list[0].deliveryTime);
+      html += `<div class="hour-group">`;
+      html += `<div class="hour-header"><span>${escapeHtml(hourLabel)}</span><span>${list.length} ${list.length === 1 ? 'order' : 'orders'}</span></div>`;
+
+      for (const o of list) {
+        const cleanTel = String(o.phone || '').replace(/[^+\d]/g, '');
+        const itemsHtml = (o.items || [])
+          .map(it => `<li><span class="order-item-qty">${it.quantity}×</span><span>${escapeHtml(formatItemDisplay(it))}</span></li>`)
+          .join('');
+
+        html += `
+          <article class="order-card">
+            <div class="order-card-top">
+              <div class="order-id-time">
+                <span class="order-id-badge">${escapeHtml(o.orderNo)}</span>
+                <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
+              </div>
+              <a class="phone-pill" href="tel:${escapeHtml(cleanTel)}">${escapeHtml(o.phone)}</a>
+            </div>
+            <div class="order-meta-row">
+              <span class="order-cust-name">${escapeHtml(o.customerName)}</span>
+              <span class="order-staff-name">By ${escapeHtml(o.takenBy)}</span>
+            </div>
+            <ul class="order-items-ul">${itemsHtml}</ul>
+            ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
+            <div class="order-card-footer">
+              <button type="button" class="btn-delete-order" data-delete-order="${escapeHtml(o.orderNo)}">Delete Order</button>
+            </div>
+          </article>
+        `;
+      }
+      html += `</div>`;
+    }
+
+    container.innerHTML = html;
+
+    container.querySelectorAll('[data-delete-order]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const orderNo = btn.dataset.deleteOrder;
+        if (confirm(`Delete order ${orderNo}?`)) {
+          state.orders = state.orders.filter(o => o.orderNo !== orderNo);
+          persistOrders(true);
+          renderOrdersTab();
+          showToast(`Deleted ${orderNo}`);
+        }
+      });
+    });
+  }
+
+  function computeBakerSummary(orders) {
+    let beforeQty = 0, beforeOrders = 0;
+    let afterQty = 0, afterOrders = 0;
+    const map = new Map();
+
+    for (const o of orders) {
+      const isBefore11 = (o.deliveryTime || '23:59') < '11:00';
+      if (isBefore11) beforeOrders++;
+      else afterOrders++;
+
+      for (const it of o.items || []) {
+        const q = Number(it.quantity) || 0;
+        if (isBefore11) beforeQty += q;
+        else afterQty += q;
+
+        const displayName = formatItemDisplay(it);
+        const key = displayName.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            name: displayName,
+            category: it.category || findProductCategory(it.productName),
+            before: 0,
+            after: 0,
+            total: 0,
+            orderRefs: [],
+          });
+        }
+        const entry = map.get(key);
+        if (isBefore11) entry.before += q;
+        else entry.after += q;
+        entry.total += q;
+        entry.orderRefs.push({ orderNo: o.orderNo, qty: q, time: o.deliveryTime, isBefore11 });
+      }
+    }
+
+    const rows = Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    return { beforeQty, beforeOrders, afterQty, afterOrders, rows };
+  }
+
+  function renderBakerMode(orders) {
+    const summary = computeBakerSummary(orders);
+
+    document.getElementById('baker-before-qty').textContent = `${summary.beforeQty} items`;
+    document.getElementById('baker-before-orders').textContent = `${summary.beforeOrders} ${summary.beforeOrders === 1 ? 'order' : 'orders'}`;
+    document.getElementById('baker-after-qty').textContent = `${summary.afterQty} items`;
+    document.getElementById('baker-after-orders').textContent = `${summary.afterOrders} ${summary.afterOrders === 1 ? 'order' : 'orders'}`;
+
+    document.querySelectorAll('#baker-filter-pills .pill-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.bakerFilter === state.bakerFilter);
+    });
+
+    const container = document.getElementById('baker-table-container');
+    let filteredRows = summary.rows;
+    if (state.bakerFilter === 'before') filteredRows = summary.rows.filter(r => r.before > 0);
+    if (state.bakerFilter === 'after') filteredRows = summary.rows.filter(r => r.after > 0);
+
+    if (filteredRows.length === 0) {
+      container.innerHTML = `<div class="empty-state">No bakery items scheduled for this selection on <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.</div>`;
+      return;
+    }
+
+    const isSplit = state.bakerFilter === 'split';
+    let html = `<div class="baker-table-card">`;
+
+    if (isSplit) {
+      html += `
+        <div class="baker-thead">
+          <span>PRODUCT</span>
+          <span style="color:var(--accent-amber)">&lt; 11 AM</span>
+          <span style="color:var(--brand-green)">&ge; 11 AM</span>
+          <span>TOTAL</span>
+        </div>
+      `;
+    } else {
+      const colLabel = state.bakerFilter === 'before' ? 'BEFORE 11 AM' : 'AFTER 11 AM';
+      html += `
+        <div class="baker-thead single-col">
+          <span>PRODUCT</span>
+          <span>${colLabel}</span>
+        </div>
+      `;
+    }
+
+    for (const r of filteredRows) {
+      const key = r.name.toLowerCase();
+      const isExpanded = state.expandedBakerProducts.has(key);
+      const relevantRefs = r.orderRefs.filter(ref => {
+        if (state.bakerFilter === 'before') return ref.isBefore11;
+        if (state.bakerFilter === 'after') return !ref.isBefore11;
+        return true;
+      });
+      const refsText = relevantRefs.map(ref => `${ref.orderNo} (${ref.qty})`).join(' · ');
+
+      html += `<div class="baker-row ${isExpanded ? 'expanded' : ''}" data-baker-key="${escapeHtml(key)}">`;
+      if (isSplit) {
+        html += `
+          <div class="baker-row-main">
+            <div>
+              <div class="baker-prod-name">${escapeHtml(r.name)}</div>
+              <div class="baker-prod-cat">${escapeHtml(r.category)}</div>
+            </div>
+            <div class="baker-num ${r.before ? 'am' : 'zero'}">${r.before || '—'}</div>
+            <div class="baker-num ${r.after ? 'pm' : 'zero'}">${r.after || '—'}</div>
+            <div class="baker-num tot">${r.total}</div>
+          </div>
+        `;
+      } else {
+        const val = state.bakerFilter === 'before' ? r.before : r.after;
+        const cls = state.bakerFilter === 'before' ? 'am' : 'pm';
+        html += `
+          <div class="baker-row-main single-col">
+            <div>
+              <div class="baker-prod-name">${escapeHtml(r.name)}</div>
+              <div class="baker-prod-cat">${escapeHtml(r.category)}</div>
+            </div>
+            <div class="baker-num ${cls}">${val}</div>
+          </div>
+        `;
+      }
+
+      if (isExpanded) {
+        html += `<div class="baker-drilldown">Orders: ${escapeHtml(refsText)}</div>`;
+      }
+      html += `</div>`;
+    }
+
+    html += `</div>`;
+    container.innerHTML = html;
+
+    container.querySelectorAll('.baker-row').forEach(rowEl => {
+      rowEl.addEventListener('click', () => {
+        const k = rowEl.dataset.bakerKey;
+        if (state.expandedBakerProducts.has(k)) state.expandedBakerProducts.delete(k);
+        else state.expandedBakerProducts.add(k);
+        renderBakerMode(orders);
+      });
+    });
+  }
+
+  // =========================================================
+  // TAB 3: MANAGE PRODUCTS (ADD, SEARCH, DELETE)
+  // =========================================================
+  function renderProductsTab() {
+    // Render Category Filter Pills
+    const pillsEl = document.getElementById('product-cat-pills');
+    const cats = ['All', ...Array.from(new Set(state.products.map(p => p.category))).sort()];
+    if (!cats.includes(state.productsCategory)) state.productsCategory = 'All';
+
+    pillsEl.innerHTML = cats.map(c => `
+      <button type="button" class="pill-btn ${state.productsCategory === c ? 'active' : ''}" data-cat="${escapeHtml(c)}">
+        ${escapeHtml(c)}
+      </button>
+    `).join('');
+
+    pillsEl.querySelectorAll('.pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.productsCategory = btn.dataset.cat;
+        renderProductsTab();
+      });
+    });
+
+    // Filter Products
+    const q = state.productsSearch.trim().toLowerCase();
+    document.getElementById('btn-clear-prod-search').classList.toggle('hidden', !q);
+
+    const filtered = state.products.filter(p => {
+      const catOk = state.productsCategory === 'All' || p.category === state.productsCategory;
+      const qOk = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+
+    document.getElementById('products-count-label').textContent =
+      `CATALOG ITEMS (${filtered.length} OF ${state.products.length})`;
+
+    const listEl = document.getElementById('products-catalog-list');
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">No products match your search. Use "Add New Product" above to create it.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(p => `
+      <div class="catalog-item">
+        <div>
+          <div class="catalog-item-name">${escapeHtml(p.name)}</div>
+          <div class="catalog-item-cat">${escapeHtml(p.category)}</div>
+        </div>
+        <button type="button" class="btn-trash" data-del-prod="${escapeHtml(p.name)}" aria-label="Delete ${escapeHtml(p.name)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+          </svg>
+        </button>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-del-prod]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.delProd;
+        if (confirm(`Remove "${name}" from the product catalog?`)) {
+          state.products = state.products.filter(p => p.name !== name);
+          persistProducts(true);
+          renderProductsTab();
+          showToast(`Removed "${name}"`);
+        }
+      });
+    });
+  }
+
+  function handleAddProduct() {
+    const nameEl = document.getElementById('new-product-name');
+    const catEl = document.getElementById('new-product-category');
+    const name = nameEl.value.trim();
+    const category = catEl.value;
+
+    if (!name) {
+      nameEl.classList.add('invalid');
+      nameEl.focus();
+      return;
+    }
+    nameEl.classList.remove('invalid');
+
+    if (state.products.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+      showToast(`"${name}" is already in the catalog.`);
+      return;
+    }
+
+    state.products.unshift({ name, category });
+    persistProducts(true);
+    nameEl.value = '';
+    state.productsCategory = 'All';
+    renderProductsTab();
+    showToast(`Added "${name}" (${category})`);
+  }
+
+  // =========================================================
+  // TAB 4: EXCEL DATABASE SYNC & PRINT DAILY SHEET
+  // =========================================================
+  function renderDbTab() {
+    const totalOrders = state.orders.length;
+    const totalLines = state.orders.reduce((sum, o) => sum + (o.items ? o.items.length : 0), 0);
+
+    document.getElementById('stat-total-orders').textContent = String(totalOrders);
+    document.getElementById('stat-total-items').textContent = String(totalLines);
+    document.getElementById('stat-next-id').textContent = getNextOrderNo();
+
+    const banner = document.getElementById('sync-banner');
+    const title = document.getElementById('sync-banner-title');
+    const desc = document.getElementById('sync-banner-desc');
+
+    if (state.unsavedCount > 0) {
+      banner.className = 'sync-banner unsaved';
+      title.textContent = 'Sync Reminder';
+      desc.textContent = `${state.unsavedCount} new ${state.unsavedCount === 1 ? 'change' : 'changes'} on this phone since last export. Export now to update orders_database.xlsx.`;
+    } else {
+      banner.className = 'sync-banner synced';
+      title.textContent = 'Database Synced';
+      desc.textContent = 'All orders and products are up to date.';
+    }
+
+    // Print Date & Button Label
+    const printDateEl = document.getElementById('print-date-picker');
+    if (!printDateEl.value) printDateEl.value = state.selectedDate;
+
+    document.getElementById('print-mode-staff').classList.toggle('active', state.printMode === 'staff');
+    document.getElementById('print-mode-baker').classList.toggle('active', state.printMode === 'baker');
+
+    const modeLabel = state.printMode === 'staff' ? 'Staff View' : 'Baker View';
+    document.getElementById('btn-print-label').textContent =
+      `Print ${modeLabel} (${formatShortDate(printDateEl.value)})`;
+  }
+
+  async function handleExportExcel() {
+    if (typeof XLSX === 'undefined') {
+      showToast('Excel library not loaded. Check internet connection.');
+      return;
+    }
+
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Orders
+    const ordersRows = state.orders.map(o => ({
+      Order_No: o.orderNo,
+      Delivery_Date: o.deliveryDate,
+      Delivery_Time: o.deliveryTime,
+      Customer_Name: o.customerName,
+      Phone: String(o.phone || ''),
+      Taken_By: o.takenBy,
+      Notes: o.notes || '',
+      Total_Qty: Number(o.totalQty) || 0,
+      Created_At: o.createdAt || '',
+    }));
+    const wsOrders = XLSX.utils.json_to_sheet(ordersRows, {
+      header: ['Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone', 'Taken_By', 'Notes', 'Total_Qty', 'Created_At'],
+    });
+    wsOrders['!cols'] = [
+      { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 22 },
+      { wch: 16 }, { wch: 14 }, { wch: 28 }, { wch: 10 }, { wch: 18 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsOrders, 'Orders');
+
+    // Sheet 2: Order_Items
+    const itemRows = [];
+    for (const o of state.orders) {
+      (o.items || []).forEach((it, idx) => {
+        itemRows.push({
+          Order_No: o.orderNo,
+          Line_No: it.lineNo || idx + 1,
+          Quantity: Number(it.quantity) || 0,
+          Unit: it.unit || 'Each',
+          Product_Name: it.productName,
+          Option: it.option || '',
+          Category: it.category || findProductCategory(it.productName),
+        });
+      });
+    }
+    const wsItems = XLSX.utils.json_to_sheet(itemRows, {
+      header: ['Order_No', 'Line_No', 'Quantity', 'Unit', 'Product_Name', 'Option', 'Category'],
+    });
+    wsItems['!cols'] = [{ wch: 12 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsItems, 'Order_Items');
+
+    // Sheet 3: Products
+    const prodRows = state.products.map(p => ({
+      Product_Name: p.name,
+      Category: p.category,
+    }));
+    const wsProds = XLSX.utils.json_to_sheet(prodRows, { header: ['Product_Name', 'Category'] });
+    wsProds['!cols'] = [{ wch: 34 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsProds, 'Products');
+
+    const fileName = 'orders_database.xlsx';
+    const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbOut], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
+    // Prefer native Mobile Share Sheet if available
+    if (navigator.canShare) {
+      try {
+        const file = new File([blob], fileName, { type: blob.type });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: "Brumby's Bakery Orders Database",
+          });
+          markSynced();
+          showToast('Shared orders_database.xlsx');
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    // Standard download fallback
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    markSynced();
+    showToast('Exported orders_database.xlsx');
+  }
+
+  function handleImportExcel(file) {
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+      showToast('Excel library not loaded.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = new Uint8Array(ev.target.result);
+        const wb = XLSX.read(data, { type: 'array' });
+
+        const ordersSheet = wb.Sheets['Orders'];
+        const itemsSheet = wb.Sheets['Order_Items'];
+        if (!ordersSheet) {
+          showToast('Invalid file: missing "Orders" sheet.');
+          return;
+        }
+
+        const rawOrders = XLSX.utils.sheet_to_json(ordersSheet, { defval: '' });
+        const rawItems = itemsSheet ? XLSX.utils.sheet_to_json(itemsSheet, { defval: '' }) : [];
+
+        const itemsByOrder = new Map();
+        for (const r of rawItems) {
+          const id = String(r.Order_No || '').trim();
+          if (!id) continue;
+          if (!itemsByOrder.has(id)) itemsByOrder.set(id, []);
+          itemsByOrder.get(id).push({
+            lineNo: Number(r.Line_No) || itemsByOrder.get(id).length + 1,
+            quantity: Number(r.Quantity) || 0,
+            unit: String(r.Unit || 'Each').trim() || 'Each',
+            productName: String(r.Product_Name || '').trim(),
+            option: String(r.Option || '').trim(),
+            category: String(r.Category || '').trim() || 'Other',
+          });
+        }
+
+        const importedOrders = rawOrders
+          .filter(r => String(r.Order_No || '').trim())
+          .map(r => {
+            const id = String(r.Order_No).trim();
+            const items = itemsByOrder.get(id) || [];
+            const calcQty = items.reduce((s, i) => s + i.quantity, 0);
+            return {
+              orderNo: id,
+              deliveryDate: String(r.Delivery_Date || '').trim(),
+              deliveryTime: String(r.Delivery_Time || '').trim(),
+              customerName: String(r.Customer_Name || '').trim(),
+              phone: String(r.Phone || '').trim(),
+              takenBy: String(r.Taken_By || '').trim(),
+              notes: String(r.Notes || '').trim(),
+              totalQty: Number(r.Total_Qty) || calcQty,
+              createdAt: String(r.Created_At || '').trim(),
+              items,
+            };
+          });
+
+        state.orders = importedOrders;
+        persistOrders(false);
+
+        // Optional Products sheet
+        const prodsSheet = wb.Sheets['Products'];
+        if (prodsSheet) {
+          const rawProds = XLSX.utils.sheet_to_json(prodsSheet, { defval: '' });
+          const importedProds = rawProds
+            .filter(r => String(r.Product_Name || '').trim())
+            .map(r => ({
+              name: String(r.Product_Name).trim(),
+              category: String(r.Category || 'Other').trim(),
+            }));
+          if (importedProds.length > 0) {
+            state.products = importedProds;
+            persistProducts(false);
+          }
+        }
+
+        markSynced();
+        if (importedOrders.length > 0 && importedOrders[0].deliveryDate) {
+          state.selectedDate = importedOrders[0].deliveryDate;
+          document.getElementById('print-date-picker').value = state.selectedDate;
+        }
+        renderDbTab();
+        showToast(`Imported ${importedOrders.length} orders from Excel!`);
+      } catch (err) {
+        console.error(err);
+        showToast('Could not read Excel file.');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function handlePrintDailySheet() {
+    const printDate = document.getElementById('print-date-picker').value || state.selectedDate;
+    const dayOrders = getFilteredOrdersForDate(printDate);
+    const printArea = document.getElementById('print-sheet-area');
+
+    if (dayOrders.length === 0) {
+      showToast(`No orders on ${formatDisplayDate(printDate)} to print.`);
+      return;
+    }
+
+    const modeTitle = state.printMode === 'staff' ? 'Staff Daily Order Schedule (Hourly)' : 'Baker Daily Production Sheet (Before / After 11:00 AM)';
+    let html = `
+      <div class="print-header">
+        <div>
+          <div style="font-size:11px;font-weight:700;color:#436026;letter-spacing:0.06em;">BRUMBY'S BAKERY</div>
+          <h1>${escapeHtml(modeTitle)}</h1>
+        </div>
+        <div class="print-meta">
+          <div><strong>Date:</strong> ${escapeHtml(formatDisplayDate(printDate))}</div>
+          <div><strong>Orders:</strong> ${dayOrders.length} &nbsp;|&nbsp; <strong>Printed:</strong> ${escapeHtml(nowTimestamp())}</div>
+        </div>
+      </div>
+    `;
+
+    if (state.printMode === 'staff') {
+      const groups = new Map();
+      for (const o of dayOrders) {
+        const key = (o.deliveryTime || '99:99').slice(0, 2);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(o);
+      }
+
+      for (const [, list] of groups.entries()) {
+        html += `<div class="print-hour-title">${escapeHtml(getHourBucketLabel(list[0].deliveryTime))} (${list.length} ${list.length === 1 ? 'order' : 'orders'})</div>`;
+        html += `
+          <table class="print-table">
+            <thead>
+              <tr>
+                <th style="width:92px">Order No</th>
+                <th style="width:76px">Time</th>
+                <th style="width:155px">Customer &amp; Phone</th>
+                <th>Items</th>
+                <th style="width:85px">Taken By</th>
+              </tr>
+            </thead>
+            <tbody>
+        `;
+        for (const o of list) {
+          const itemStr = (o.items || [])
+            .map(i => `<div><strong>${i.quantity}×</strong> ${escapeHtml(formatItemDisplay(i))}</div>`)
+            .join('');
+          const noteStr = o.notes ? `<div style="margin-top:4px;font-style:italic;color:#555;">Note: ${escapeHtml(o.notes)}</div>` : '';
+          html += `
+            <tr>
+              <td><strong>${escapeHtml(o.orderNo)}</strong></td>
+              <td>${escapeHtml(formatTime12h(o.deliveryTime))}</td>
+              <td><strong>${escapeHtml(o.customerName)}</strong><br/>${escapeHtml(o.phone)}</td>
+              <td>${itemStr}${noteStr}</td>
+              <td>${escapeHtml(o.takenBy)}</td>
+            </tr>
+          `;
+        }
+        html += `</tbody></table>`;
+      }
+    } else {
+      const summary = computeBakerSummary(dayOrders);
+      html += `
+        <div style="display:flex;gap:16px;margin-bottom:14px;font-size:13px;">
+          <div style="flex:1;border:1.5px solid #C98A1E;padding:8px 12px;border-radius:6px;">
+            <strong style="color:#C98A1E;">BEFORE 11:00 AM:</strong> ${summary.beforeQty} items (${summary.beforeOrders} orders)
+          </div>
+          <div style="flex:1;border:1.5px solid #436026;padding:8px 12px;border-radius:6px;">
+            <strong style="color:#436026;">AFTER 11:00 AM:</strong> ${summary.afterQty} items (${summary.afterOrders} orders)
+          </div>
+        </div>
+        <table class="print-table">
+          <thead>
+            <tr>
+              <th>Product Name</th>
+              <th style="width:110px">Category</th>
+              <th class="num" style="width:90px">Before 11 AM</th>
+              <th class="num" style="width:90px">After 11 AM</th>
+              <th class="num" style="width:80px">Total</th>
+              <th style="width:180px">Order Refs</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+      for (const r of summary.rows) {
+        const refs = r.orderRefs.map(ref => `${ref.orderNo} (${ref.qty})`).join(', ');
+        html += `
+          <tr>
+            <td><strong>${escapeHtml(r.name)}</strong></td>
+            <td>${escapeHtml(r.category)}</td>
+            <td class="num">${r.before || '—'}</td>
+            <td class="num">${r.after || '—'}</td>
+            <td class="num">${r.total}</td>
+            <td style="font-size:11px;">${escapeHtml(refs)}</td>
+          </tr>
+        `;
+      }
+      html += `</tbody></table>`;
+    }
+
+    printArea.innerHTML = html;
+    window.print();
+  }
+
+  function loadDemoOrders() {
+    const targetDate = getTodayISO(0);
+    state.orders = [
+      {
+        orderNo: 'ORD-0001', deliveryDate: targetDate, deliveryTime: '07:30',
+        customerName: 'Sarah Mitchell', phone: '0412 345 678', takenBy: 'Emily',
+        notes: 'Thick sliced loaves please', totalQty: 5, createdAt: nowTimestamp(),
+        items: [
+          { lineNo: 1, quantity: 2, productName: 'White Sandwich Loaf', category: 'Bread' },
+          { lineNo: 2, quantity: 1, productName: 'Sourdough Loaf', category: 'Bread' },
+          { lineNo: 3, quantity: 2, productName: 'Finger Buns (4 Pack)', category: 'Sweet' },
+        ],
+      },
+      {
+        orderNo: 'ORD-0002', deliveryDate: targetDate, deliveryTime: '08:15',
+        customerName: 'David Chen', phone: '0423 987 654', takenBy: 'Emily',
+        notes: 'Warm pies in separate bags', totalQty: 10, createdAt: nowTimestamp(),
+        items: [
+          { lineNo: 1, quantity: 4, productName: 'Classic Beef Pie', category: 'Hot Products' },
+          { lineNo: 2, quantity: 4, productName: 'Traditional Sausage Roll', category: 'Hot Products' },
+          { lineNo: 3, quantity: 2, productName: 'Cheese & Bacon Roll', category: 'Rolls' },
+        ],
+      },
+      {
+        orderNo: 'ORD-0003', deliveryDate: targetDate, deliveryTime: '09:30',
+        customerName: 'Local Cafe (Mark)', phone: '0431 555 210', takenBy: 'Liam',
+        notes: 'Regular morning wholesale order', totalQty: 18, createdAt: nowTimestamp(),
+        items: [
+          { lineNo: 1, quantity: 6, productName: 'Sourdough Loaf', category: 'Bread' },
+          { lineNo: 2, quantity: 6, productName: 'White Sandwich Loaf', category: 'Bread' },
+          { lineNo: 3, quantity: 6, productName: 'Multigrain Sandwich Loaf', category: 'Bread' },
+        ],
+      },
+      {
+        orderNo: 'ORD-0004', deliveryDate: targetDate, deliveryTime: '11:30',
+        customerName: 'Jessica Taylor', phone: '0408 221 900', takenBy: 'Liam',
+        notes: 'Office lunch pickup', totalQty: 14, createdAt: nowTimestamp(),
+        items: [
+          { lineNo: 1, quantity: 6, productName: 'Classic Beef Pie', category: 'Hot Products' },
+          { lineNo: 2, quantity: 4, productName: 'Spinach & Feta Roll', category: 'Savoury' },
+          { lineNo: 3, quantity: 4, productName: 'Cheese & Bacon Roll', category: 'Rolls' },
+        ],
+      },
+      {
+        orderNo: 'ORD-0005', deliveryDate: targetDate, deliveryTime: '14:00',
+        customerName: 'Michael Nguyen', phone: '0419 778 334', takenBy: 'Emily',
+        notes: 'Birthday afternoon tea', totalQty: 10, createdAt: nowTimestamp(),
+        items: [
+          { lineNo: 1, quantity: 4, productName: 'Lamingtons (4 Pack)', category: 'Sweet' },
+          { lineNo: 2, quantity: 4, productName: 'Cinnamon Donuts (4 Pack)', category: 'Sweet' },
+          { lineNo: 3, quantity: 2, productName: 'Finger Buns (4 Pack)', category: 'Sweet' },
+        ],
+      },
+    ];
+    state.selectedDate = targetDate;
+    document.getElementById('print-date-picker').value = targetDate;
+    persistOrders(true);
+    renderDbTab();
+    showToast('Loaded 5 demo orders for Today!');
+  }
+
+  // =========================================================
+  // Event Wiring & Bootstrap
+  // =========================================================
+  function init() {
+    loadState();
+
+    // Default form values
+    document.getElementById('delivery-date').value = getTodayISO(0);
+    document.getElementById('delivery-time').value = '09:00';
+    document.getElementById('orders-date-picker').value = state.selectedDate;
+    document.getElementById('print-date-picker').value = state.selectedDate;
+
+    renderStaffDropdown();
+    resetOrderRows();
+    updateHeaderAndBadges();
+
+    // Bottom Navigation
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Tab 1: New Order events
+    document.getElementById('btn-add-item').addEventListener('click', () => {
+      const list = document.getElementById('order-items-list');
+      const newRow = createOrderItemRow();
+      list.appendChild(newRow);
+      newRow.querySelector('.item-prod-input').focus();
+    });
+
+    document.getElementById('order-form').addEventListener('submit', handleSaveOrder);
+    document.getElementById('btn-reset-form').addEventListener('click', () => {
+      document.getElementById('cust-name').value = '';
+      document.getElementById('cust-phone').value = '';
+      document.getElementById('order-notes').value = '';
+      document.getElementById('form-error').classList.add('hidden');
+      resetOrderRows();
+      showToast('Form cleared');
+    });
+
+    // Tab 2: View Orders events
+    document.getElementById('orders-date-picker').addEventListener('change', (e) => {
+      if (e.target.value) {
+        state.selectedDate = e.target.value;
+        renderOrdersTab();
+      }
+    });
+    document.getElementById('btn-prev-day').addEventListener('click', () => {
+      state.selectedDate = shiftISO(state.selectedDate, -1);
+      renderOrdersTab();
+    });
+    document.getElementById('btn-next-day').addEventListener('click', () => {
+      state.selectedDate = shiftISO(state.selectedDate, 1);
+      renderOrdersTab();
+    });
+    document.getElementById('btn-date-today').addEventListener('click', () => {
+      state.selectedDate = getTodayISO(0);
+      renderOrdersTab();
+    });
+    document.getElementById('btn-date-tomorrow').addEventListener('click', () => {
+      state.selectedDate = getTodayISO(1);
+      renderOrdersTab();
+    });
+    document.getElementById('orders-search').addEventListener('input', (e) => {
+      state.ordersSearch = e.target.value;
+      renderOrdersTab();
+    });
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.ordersMode = btn.dataset.mode;
+        renderOrdersTab();
+      });
+    });
+
+    document.querySelectorAll('#baker-filter-pills .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.bakerFilter = btn.dataset.bakerFilter;
+        renderOrdersTab();
+      });
+    });
+
+    // Tab 3: Products events
+    document.getElementById('btn-add-product').addEventListener('click', handleAddProduct);
+    document.getElementById('new-product-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleAddProduct();
+      }
+    });
+    document.getElementById('products-search').addEventListener('input', (e) => {
+      state.productsSearch = e.target.value;
+      renderProductsTab();
+    });
+    document.getElementById('btn-clear-prod-search').addEventListener('click', () => {
+      state.productsSearch = '';
+      document.getElementById('products-search').value = '';
+      renderProductsTab();
+    });
+    document.getElementById('btn-reset-products').addEventListener('click', () => {
+      if (confirm('Restore the default Brumby\'s Bakery product catalog?')) {
+        state.products = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
+          ? window.DEFAULT_BRUMBYS_PRODUCTS.map(p => ({ ...p }))
+          : [];
+        persistProducts(true);
+        renderProductsTab();
+        showToast(`Restored ${state.products.length} default products`);
+      }
+    });
+
+    // Tab 4: Excel DB & Print events
+    document.getElementById('btn-export-excel').addEventListener('click', handleExportExcel);
+    document.getElementById('btn-import-excel').addEventListener('click', () => {
+      document.getElementById('excel-file-input').click();
+    });
+    document.getElementById('excel-file-input').addEventListener('change', (e) => {
+      handleImportExcel(e.target.files[0]);
+      e.target.value = '';
+    });
+    document.getElementById('btn-load-demo').addEventListener('click', loadDemoOrders);
+    document.getElementById('btn-clear-orders').addEventListener('click', () => {
+      if (confirm('Clear ALL orders stored on this phone? Make sure you exported Excel first!')) {
+        state.orders = [];
+        persistOrders(false);
+        markSynced();
+        showToast('All orders cleared');
+      }
+    });
+
+    document.getElementById('print-date-picker').addEventListener('change', renderDbTab);
+    document.querySelectorAll('[data-print-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.printMode = btn.dataset.printMode;
+        renderDbTab();
+      });
+    });
+    document.getElementById('btn-print-sheet').addEventListener('click', handlePrintDailySheet);
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

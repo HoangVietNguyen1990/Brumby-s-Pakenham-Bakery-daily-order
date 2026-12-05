@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#436026" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Brumby's Orders" />
+  <title>Brumby's Bakery — Customer Order Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Sticky App Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <span class="header-eyebrow">BRUMBY'S BAKERY</span>
+        <h1 class="header-title" id="header-title">New Customer Order</h1>
+      </div>
+      <div class="header-badge" id="header-badge">ORD-0001</div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="app-main">
+
+      <!-- =========================================
+           TAB 1: NEW ORDER
+      ========================================== -->
+      <section id="tab-new" class="tab-panel active" aria-label="New Order">
+        <form id="order-form" novalidate>
+          <!-- Customer Details Card -->
+          <div class="card">
+            <div class="card-eyebrow">CUSTOMER DETAILS</div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="cust-name">Customer Name <span class="req">*</span></label>
+                <input id="cust-name" type="text" placeholder="e.g. Sarah Mitchell" autocomplete="name" required />
+              </div>
+              <div class="field">
+                <label for="cust-phone">Phone <span class="req">*</span></label>
+                <input id="cust-phone" type="tel" inputmode="tel" placeholder="0412 345 678" autocomplete="tel" required />
+              </div>
+            </div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="delivery-date">Delivery Date <span class="req">*</span></label>
+                <input id="delivery-date" type="date" required />
+              </div>
+              <div class="field">
+                <label for="delivery-time">Delivery Time <span class="req">*</span></label>
+                <input id="delivery-time" type="time" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="taken-by">Order Taken By <span class="req">*</span></label>
+              <select id="taken-by" required>
+                <option value="">Select staff member...</option>
+              </select>
+              <input id="taken-by-custom" type="text" class="hidden" placeholder="Enter staff name..." autocomplete="off" />
+            </div>
+
+            <div class="field">
+              <label for="order-notes">Notes (Optional)</label>
+              <textarea id="order-notes" rows="2" placeholder="e.g. Thick sliced loaves, warm pies in separate bags..."></textarea>
+            </div>
+          </div>
+
+          <!-- Order Items Card -->
+          <div class="card">
+            <div class="card-header-row">
+              <div class="card-eyebrow">ORDER ITEMS</div>
+              <span class="soft-pill" id="order-total-pill">0 items</span>
+            </div>
+
+            <div id="order-items-list" class="items-list"></div>
+
+            <button type="button" id="btn-add-item" class="btn-dashed">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Add Another Item</span>
+            </button>
+          </div>
+
+          <!-- Form Error Banner -->
+          <div id="form-error" class="error-banner hidden" role="alert"></div>
+
+          <!-- Save CTA -->
+          <button type="submit" id="btn-save-order" class="btn-primary">
+            Save Order (#ORD-0001)
+          </button>
+
+          <button type="button" id="btn-reset-form" class="btn-ghost-link">
+            Clear Form
+          </button>
+        </form>
+      </section>
+
+      <!-- =========================================
+           TAB 2: VIEW ORDERS (STAFF & BAKER MODE)
+      ========================================== -->
+      <section id="tab-orders" class="tab-panel" aria-label="View Orders">
+        <!-- Date Selector Bar -->
+        <div class="date-bar">
+          <button type="button" class="icon-btn" id="btn-prev-day" aria-label="Previous day">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <input id="orders-date-picker" type="date" class="date-bar-input" aria-label="Select order date" />
+          <button type="button" class="icon-btn" id="btn-next-day" aria-label="Next day">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <div class="quick-date-row">
+          <button type="button" class="chip-btn" id="btn-date-today">Today</button>
+          <button type="button" class="chip-btn" id="btn-date-tomorrow">Tomorrow</button>
+          <div class="inline-search-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="orders-search" type="search" placeholder="Search Order No / Name..." />
+          </div>
+        </div>
+
+        <!-- Mode Toggle: Staff Mode vs Baker Mode -->
+        <div class="segmented-toggle" role="tablist">
+          <button type="button" class="seg-btn active" data-mode="staff" id="mode-btn-staff">Staff Mode (Hourly)</button>
+          <button type="button" class="seg-btn" data-mode="baker" id="mode-btn-baker">Baker Mode (11 AM)</button>
+        </div>
+
+        <!-- Staff Mode Container -->
+        <div id="staff-mode-view"></div>
+
+        <!-- Baker Mode Container -->
+        <div id="baker-mode-view" class="hidden">
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-amber">
+              <div class="kpi-label">BEFORE 11:00 AM</div>
+              <div class="kpi-value" id="baker-before-qty">0 items</div>
+              <div class="kpi-sub" id="baker-before-orders">0 orders</div>
+            </div>
+            <div class="kpi-card kpi-green">
+              <div class="kpi-label">AFTER 11:00 AM</div>
+              <div class="kpi-value" id="baker-after-qty">0 items</div>
+              <div class="kpi-sub" id="baker-after-orders">0 orders</div>
+            </div>
+          </div>
+
+          <div class="filter-pills" id="baker-filter-pills">
+            <button type="button" class="pill-btn active" data-baker-filter="split">Split View</button>
+            <button type="button" class="pill-btn" data-baker-filter="before">Before 11 AM</button>
+            <button type="button" class="pill-btn" data-baker-filter="after">After 11 AM</button>
+          </div>
+
+          <div id="baker-table-container"></div>
+        </div>
+      </section>
+
+      <!-- =========================================
+           TAB 3: MANAGE PRODUCTS (ADD, SEARCH, DELETE)
+      ========================================== -->
+      <section id="tab-products" class="tab-panel" aria-label="Manage Products">
+        <!-- Add New Product Card -->
+        <div class="card">
+          <div class="card-eyebrow">ADD NEW PRODUCT</div>
+          <div class="add-product-row">
+            <input id="new-product-name" type="text" placeholder="e.g. Garlic Herb Focaccia" autocomplete="off" />
+            <select id="new-product-category" aria-label="Product Category">
+              <option value="Bread">Bread</option>
+              <option value="Rolls">Rolls</option>
+              <option value="Hot Products">Hot Products</option>
+              <option value="Savoury">Savoury</option>
+              <option value="Mini">Mini</option>
+              <option value="Sweet">Sweet</option>
+              <option value="Sandwiches">Sandwiches</option>
+              <option value="Seasonal">Seasonal</option>
+              <option value="Vegan">Vegan</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <button type="button" id="btn-add-product" class="btn-primary btn-sm">
+            + Add to Product Catalog
+          </button>
+        </div>
+
+        <!-- Fast Search Bar -->
+        <div class="search-bar-box">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="products-search" type="search" placeholder="Search products to find or delete..." />
+          <button type="button" id="btn-clear-prod-search" class="clear-x hidden" aria-label="Clear search">×</button>
+        </div>
+
+        <!-- Category Filter Chips -->
+        <div class="filter-pills scrollable-pills" id="product-cat-pills"></div>
+
+        <!-- Product Catalog List -->
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-eyebrow" id="products-count-label">CATALOG ITEMS</div>
+            <button type="button" id="btn-reset-products" class="text-link-muted">Restore Defaults</button>
+          </div>
+          <div id="products-catalog-list" class="catalog-list"></div>
+        </div>
+      </section>
+
+      <!-- =========================================
+           TAB 4: EXCEL DATABASE & PRINT
+      ========================================== -->
+      <section id="tab-db" class="tab-panel" aria-label="Excel Database">
+        <!-- Sync Status Banner -->
+        <div id="sync-banner" class="sync-banner synced">
+          <div class="sync-title" id="sync-banner-title">Database Ready</div>
+          <div class="sync-desc" id="sync-banner-desc">All orders are saved safely on this phone.</div>
+        </div>
+
+        <!-- Database Overview Card -->
+        <div class="card">
+          <div class="card-eyebrow">DATABASE OVERVIEW</div>
+          <div class="db-filename">orders_database.xlsx</div>
+          <div class="stats-grid-3">
+            <div class="stat-box">
+              <div class="stat-val" id="stat-total-orders">0</div>
+              <div class="stat-lbl">Total Orders</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="stat-total-items">0</div>
+              <div class="stat-lbl">Line Items</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="stat-next-id">ORD-0001</div>
+              <div class="stat-lbl">Next ID</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mobile Excel Sync Card -->
+        <div class="card">
+          <div class="card-eyebrow">MOBILE EXCEL SYNC</div>
+          <button type="button" id="btn-export-excel" class="btn-primary">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Export / Share orders_database.xlsx</span>
+          </button>
+
+          <button type="button" id="btn-import-excel" class="btn-outline">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Import Existing Excel Database (.xlsx)</span>
+          </button>
+          <input id="excel-file-input" type="file" accept=".xlsx,.xls" class="hidden" />
+
+          <div class="db-secondary-actions">
+            <button type="button" id="btn-load-demo" class="text-link">Load Demo Orders</button>
+            <button type="button" id="btn-clear-orders" class="text-link-danger">Clear All Orders</button>
+          </div>
+        </div>
+
+        <!-- Print Daily Sheet Card -->
+        <div class="card">
+          <div class="card-eyebrow">PRINT DAILY SHEET</div>
+          <div class="print-date-row">
+            <label for="print-date-picker">Print Date</label>
+            <input id="print-date-picker" type="date" />
+          </div>
+
+          <div class="segmented-toggle compact-toggle" role="tablist">
+            <button type="button" class="seg-btn active" data-print-mode="staff" id="print-mode-staff">Staff View (Hourly)</button>
+            <button type="button" class="seg-btn" data-print-mode="baker" id="print-mode-baker">Baker View (11 AM)</button>
+          </div>
+
+          <button type="button" id="btn-print-sheet" class="btn-amber">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span id="btn-print-label">Print Staff View</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom 4-Tab Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button type="button" class="nav-btn active" data-tab="new">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>New Order</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="orders">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        <span>Orders</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="products">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+        <span>Products</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="db">
+        <span class="nav-icon-wrap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+          <span id="nav-unsaved-dot" class="unsaved-dot hidden"></span>
+        </span>
+        <span>Excel DB</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Dedicated Print Area (Visible ONLY during window.print()) -->
+  <div id="print-sheet-area" class="print-only"></div>
+
+  <script src="products.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
