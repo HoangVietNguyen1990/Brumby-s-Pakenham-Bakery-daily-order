@@ -67,6 +67,20 @@
               <input id="taken-by-custom" type="text" class="hidden" placeholder="Enter staff name..." autocomplete="off" />
             </div>
 
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="order-total">Order Value ($)</label>
+                <input id="order-total" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" />
+              </div>
+              <div class="field">
+                <label>Payment Status</label>
+                <div class="pay-toggle" id="new-pay-toggle">
+                  <button type="button" class="pay-btn active unpaid" data-paid="false">Not Paid</button>
+                  <button type="button" class="pay-btn paid" data-paid="true">Paid</button>
+                </div>
+              </div>
+            </div>
+
             <div class="field">
               <label for="order-notes">Notes (Optional)</label>
               <textarea id="order-notes" rows="2" placeholder="e.g. Thick sliced loaves, warm pies in separate bags..."></textarea>
@@ -130,6 +144,22 @@
         <div class="segmented-toggle" role="tablist">
           <button type="button" class="seg-btn active" data-mode="staff" id="mode-btn-staff">Staff Mode (Hourly)</button>
           <button type="button" class="seg-btn" data-mode="baker" id="mode-btn-baker">Baker Mode (11 AM)</button>
+        </div>
+
+        <!-- 3-Step Connected Arrow Sub-Tabs (Staff Workflow) -->
+        <div class="workflow-arrows" id="staff-subtabs" role="tablist" aria-label="Order picking stages">
+          <button type="button" class="arrow-tab active" data-subtab="all" id="subtab-all">
+            <span class="arrow-label">All Orders</span>
+            <span class="arrow-count" id="count-subtab-all">0</span>
+          </button>
+          <button type="button" class="arrow-tab" data-subtab="picking" id="subtab-picking">
+            <span class="arrow-label">Picking</span>
+            <span class="arrow-count" id="count-subtab-picking">0</span>
+          </button>
+          <button type="button" class="arrow-tab" data-subtab="ready" id="subtab-ready">
+            <span class="arrow-label">Ready</span>
+            <span class="arrow-count" id="count-subtab-ready">0</span>
+          </button>
         </div>
 
         <!-- Staff Mode Container -->
@@ -304,6 +334,11 @@
 
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Modal Overlay: Rule Alerts, Order Picking/Detail Popup, Edit Order Popup -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet" id="modal-sheet"></div>
+  </div>
 
   <!-- Dedicated Print Area (Visible ONLY during window.print()) -->
   <div id="print-sheet-area" class="print-only"></div>

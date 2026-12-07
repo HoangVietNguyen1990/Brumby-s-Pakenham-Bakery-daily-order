@@ -17,6 +17,10 @@
 
 ## Changelog
 
+### 2026-12-07
+- **Payment & Store Rules**: Thêm chọn trạng thái **Paid / Not Paid** và **Order Value (\$)**; chặn lưu nếu đơn **> \$30** chưa Paid, và hiện hộp thoại Yes/No xác nhận duyệt của **Supervisor / Team Leader** + chịu trách nhiệm cho đơn trước **8:30 AM**.
+- **3-Step Picking Workflow & Edit Order**: Thêm 3 sub-tab dạng mũi tên nối liền (**All Orders** ➔ **Picking** ➔ **Ready**) với trạng thái màu **Cam** (chưa pick đủ) → **Xanh lá** (đã pick xong), danh sách Picking chỉ hiện món còn thiếu để dễ nhìn, popup chi tiết đơn để tick từng món & đổi Paid/Not Paid, và nút **Edit** chỉnh sửa trực tiếp mọi đơn hàng.
+
 ### 2026-12-05
 - **Staff Dropdown**: Chuyển trường `Order Taken By` sang thanh đổ xuống (`<select>`) chứa toàn bộ 16 nhân viên từ `roster.happyrolly` (`Service Staff`, `Store Owners`, `Bakery Staff`) + tùy chọn `Other`.
 - **App Release v1.0**: Hoàn thiện ứng dụng `index.html`, `styles.css`, `products.js` (103 sản phẩm Brumby's Bakery), `app.js` theo đúng 5 màn hình Figma; kiểm thử đạt 100% ở kích thước di động `390×844`.

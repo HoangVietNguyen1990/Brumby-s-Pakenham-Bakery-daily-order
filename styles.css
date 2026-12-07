@@ -10,6 +10,9 @@
   --brand-sage: #8A946B;
   --accent-amber: #C98A1E;
   --accent-amber-soft: #FDF3E2;
+  --status-orange: #D96B16;
+  --status-orange-soft: #FFF1E4;
+  --status-orange-border: #F2B582;
   --surface-cream: #F7F5F0;
   --surface-white: #FFFFFF;
   --border-subtle: #E2DDD2;
@@ -1222,7 +1225,7 @@ textarea {
   bottom: calc(82px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: 95;
   background: var(--text-primary);
   color: #FFFFFF;
   font-size: 13px;
@@ -1232,6 +1235,334 @@ textarea {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
   max-width: 90vw;
   text-align: center;
+}
+
+/* =========================================
+   PAYMENT TOGGLE & BADGES
+========================================= */
+.pay-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--surface-cream);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-input);
+  padding: 3px;
+  min-height: 44px;
+}
+
+.pay-btn {
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.pay-btn.active.unpaid {
+  background: var(--danger);
+  color: #FFFFFF;
+}
+
+.pay-btn.active.paid {
+  background: var(--brand-green);
+  color: #FFFFFF;
+}
+
+.pay-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.pay-badge.paid {
+  background: var(--brand-green-soft);
+  color: var(--brand-green);
+  border: 1px solid var(--brand-sage);
+}
+
+.pay-badge.unpaid {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #F2B5B0;
+}
+
+.price-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-primary);
+  background: var(--surface-cream);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+/* =========================================
+   3-STEP CONNECTED ARROW SUB-TABS
+========================================= */
+.workflow-arrows {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0;
+  filter: drop-shadow(0 1px 2px rgba(35, 31, 32, 0.08));
+}
+
+.arrow-tab {
+  position: relative;
+  border: none;
+  background: var(--surface-white);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 8px 10px 8px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.arrow-tab:first-child {
+  padding-left: 10px;
+  border-radius: 10px 0 0 10px;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
+}
+
+.arrow-tab:last-child {
+  padding-right: 10px;
+  border-radius: 0 10px 10px 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%);
+}
+
+.arrow-tab.active[data-subtab="all"] {
+  background: var(--brand-green);
+  color: #FFFFFF;
+}
+
+.arrow-tab.active[data-subtab="picking"] {
+  background: var(--status-orange);
+  color: #FFFFFF;
+}
+
+.arrow-tab.active[data-subtab="ready"] {
+  background: #2E7D32;
+  color: #FFFFFF;
+}
+
+.arrow-count {
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(35, 31, 32, 0.09);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.arrow-tab.active .arrow-count {
+  background: rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+}
+
+/* =========================================
+   ORDER CARD READINESS COLORS (ORANGE / GREEN)
+========================================= */
+.order-card.clickable {
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.order-card.clickable:active {
+  transform: scale(0.99);
+}
+
+.order-card.status-orange {
+  border-left: 5px solid var(--status-orange);
+  background: linear-gradient(90deg, var(--status-orange-soft) 0%, #FFFFFF 22%);
+}
+
+.order-card.status-green {
+  border-left: 5px solid #2E7D32;
+  background: linear-gradient(90deg, var(--brand-green-soft) 0%, #FFFFFF 22%);
+}
+
+.readiness-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.readiness-pill.orange {
+  background: var(--status-orange-soft);
+  color: var(--status-orange);
+  border: 1px solid var(--status-orange-border);
+}
+
+.readiness-pill.green {
+  background: #E2F4E4;
+  color: #2E7D32;
+  border: 1px solid #A5D6A7;
+}
+
+.order-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #F0EDE6;
+}
+
+.btn-card-edit {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-white);
+  color: var(--brand-green);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-card-edit:active {
+  background: var(--brand-green-soft);
+}
+
+.picking-check-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--surface-cream);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+.picking-check-item.is-picked {
+  background: #EBF5EC;
+  border-color: #A5D6A7;
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.pick-checkbox {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid var(--status-orange);
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 800;
+  font-size: 13px;
+  color: #FFFFFF;
+}
+
+.picking-check-item.is-picked .pick-checkbox {
+  background: #2E7D32;
+  border-color: #2E7D32;
+}
+
+/* =========================================
+   MODAL POPUP (RULES, PICKING, EDIT ORDER)
+========================================= */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(35, 31, 32, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.modal-sheet {
+  width: 100%;
+  max-width: 460px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: var(--surface-white);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.modal-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: var(--surface-cream);
+  color: var(--text-primary);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.rule-alert-box {
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rule-alert-box.warn {
+  background: var(--status-orange-soft);
+  border: 1.5px solid var(--status-orange);
+  color: #6B3105;
+}
+
+.rule-alert-box.danger {
+  background: var(--danger-soft);
+  border: 1.5px solid var(--danger);
+  color: #781D15;
+}
+
+.modal-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.modal-btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 /* =========================================

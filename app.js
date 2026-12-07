@@ -60,6 +60,8 @@
   const state = {
     activeTab: 'new',
     ordersMode: 'staff',       // 'staff' | 'baker'
+    staffSubTab: 'all',        // 'all' | 'picking' | 'ready'
+    newOrderPaid: false,       // Paid toggle on New Order form
     bakerFilter: 'split',      // 'split' | 'before' | 'after'
     printMode: 'staff',        // 'staff' | 'baker'
     selectedDate: getTodayISO(),
@@ -73,6 +75,43 @@
     unsavedCount: 0,
     expandedBakerProducts: new Set(),
   };
+
+  function isOrderReady(o) {
+    const items = o && Array.isArray(o.items) ? o.items : [];
+    return items.length > 0 && items.every(i => !!i.picked);
+  }
+
+  function isOrderInPicking(o) {
+    if (isOrderReady(o)) return false;
+    const items = o && Array.isArray(o.items) ? o.items : [];
+    return !!o.inPicking || items.some(i => !!i.picked);
+  }
+
+  function getPickedCounts(o) {
+    const items = o && Array.isArray(o.items) ? o.items : [];
+    const picked = items.filter(i => !!i.picked).length;
+    return { picked, total: items.length };
+  }
+
+  function formatMoney(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return `$${n.toFixed(2)}`;
+  }
+
+  function openModal(html) {
+    const backdrop = document.getElementById('modal-backdrop');
+    const sheet = document.getElementById('modal-sheet');
+    sheet.innerHTML = html;
+    backdrop.classList.remove('hidden');
+    return sheet;
+  }
+
+  function closeModal() {
+    const backdrop = document.getElementById('modal-backdrop');
+    backdrop.classList.add('hidden');
+    document.getElementById('modal-sheet').innerHTML = '';
+  }
 
   // =========================================================
   // Utilities
@@ -669,12 +708,14 @@
     const timeEl = document.getElementById('delivery-time');
     const takenByEl = document.getElementById('taken-by');
     const takenByCustomEl = document.getElementById('taken-by-custom');
+    const orderTotalEl = document.getElementById('order-total');
     const notesEl = document.getElementById('order-notes');
 
     [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl].forEach(el => el.classList.remove('invalid'));
 
     const isOtherStaff = takenByEl.value === '__other__';
     const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
+    const orderTotal = Math.max(0, parseFloat(orderTotalEl.value) || 0);
 
     const missing = [];
     if (!custNameEl.value.trim()) { custNameEl.classList.add('invalid'); missing.push('Customer Name'); }
@@ -721,6 +762,7 @@
           productName: p,
           option: opt,
           category: findProductCategory(p),
+          picked: false,
         });
       }
     });
@@ -741,38 +783,130 @@
       return;
     }
 
-    const orderNo = getNextOrderNo();
-    const totalQty = items.reduce((sum, it) => sum + it.quantity, 0);
-    const staffName = resolvedStaff;
-
-    const newOrder = {
-      orderNo,
+    const draft = {
       deliveryDate: dateEl.value,
       deliveryTime: timeEl.value,
       customerName: custNameEl.value.trim(),
       phone: phoneEl.value.trim(),
-      takenBy: staffName,
+      takenBy: resolvedStaff,
+      isOtherStaff,
+      orderTotal,
+      paid: state.newOrderPaid,
+      earlyApproved: false,
       notes: notesEl.value.trim(),
-      totalQty,
-      createdAt: nowTimestamp(),
       items,
     };
 
-    state.orders.push(newOrder);
-    persistOrders(true);
+    enforceOrderRulesAndProceed(draft, (approvedDraft) => {
+      const orderNo = getNextOrderNo();
+      const totalQty = approvedDraft.items.reduce((sum, it) => sum + it.quantity, 0);
 
-    if (!isOtherStaff && staffName) {
-      localStorage.setItem(STORAGE_KEYS.STAFF, staffName);
+      const newOrder = {
+        orderNo,
+        deliveryDate: approvedDraft.deliveryDate,
+        deliveryTime: approvedDraft.deliveryTime,
+        customerName: approvedDraft.customerName,
+        phone: approvedDraft.phone,
+        takenBy: approvedDraft.takenBy,
+        orderTotal: approvedDraft.orderTotal,
+        paid: approvedDraft.paid,
+        earlyApproved: approvedDraft.earlyApproved,
+        inPicking: false,
+        notes: approvedDraft.notes,
+        totalQty,
+        createdAt: nowTimestamp(),
+        items: approvedDraft.items,
+      };
+
+      state.orders.push(newOrder);
+      persistOrders(true);
+
+      if (!approvedDraft.isOtherStaff && approvedDraft.takenBy) {
+        localStorage.setItem(STORAGE_KEYS.STAFF, approvedDraft.takenBy);
+      }
+
+      // Reset customer fields & 4 rows
+      custNameEl.value = '';
+      phoneEl.value = '';
+      orderTotalEl.value = '';
+      notesEl.value = '';
+      setNewOrderPaidUI(false);
+      resetOrderRows();
+      updateHeaderAndBadges();
+
+      showToast(`Saved ${orderNo} (${totalQty} items)`);
+    });
+  }
+
+  function setNewOrderPaidUI(isPaid) {
+    state.newOrderPaid = !!isPaid;
+    document.querySelectorAll('#new-pay-toggle .pay-btn').forEach(btn => {
+      btn.classList.toggle('active', (btn.dataset.paid === 'true') === state.newOrderPaid);
+    });
+  }
+
+  // Enforces Store Rules:
+  // 1. Order > $30 MUST be Paid before saving
+  // 2. Order before 08:30 AM requires Supervisor/Team Leader Yes/No responsibility confirmation
+  function enforceOrderRulesAndProceed(draft, onApproved) {
+    // Rule 1: High value > $30 must be paid
+    if (draft.orderTotal > 30 && !draft.paid) {
+      const sheet = openModal(`
+        <div class="modal-header">
+          <h2 class="modal-title">Pre-Payment Required (&gt; $30)</h2>
+          <button type="button" class="modal-close" data-close-modal>×</button>
+        </div>
+        <div class="rule-alert-box danger">
+          <strong>Order Total is $${draft.orderTotal.toFixed(2)} (over $30.00).</strong><br/>
+          Orders over <strong>$30</strong> must be <strong>PAID</strong> before they can be recorded. Please collect payment from the customer and mark this order as Paid first.
+        </div>
+        <div class="modal-btn-stack">
+          <button type="button" class="btn-primary" id="rule-mark-paid">Customer Paid — Mark as PAID &amp; Continue</button>
+          <button type="button" class="btn-outline" data-close-modal>Go Back (Do Not Save)</button>
+        </div>
+      `);
+      sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+      sheet.querySelector('#rule-mark-paid').addEventListener('click', () => {
+        draft.paid = true;
+        setNewOrderPaidUI(true);
+        closeModal();
+        enforceOrderRulesAndProceed(draft, onApproved);
+      });
+      return;
     }
 
-    // Reset customer fields & 4 rows (keep date & takenBy for fast consecutive entry)
-    custNameEl.value = '';
-    phoneEl.value = '';
-    notesEl.value = '';
-    resetOrderRows();
-    updateHeaderAndBadges();
+    // Rule 2: Early order before 08:30 AM requires Supervisor / Team Leader approval & responsibility
+    if ((draft.deliveryTime || '23:59') < '08:30' && !draft.earlyApproved) {
+      const sheet = openModal(`
+        <div class="modal-header">
+          <h2 class="modal-title">Early Order Approval (Before 8:30 AM)</h2>
+          <button type="button" class="modal-close" data-close-modal>×</button>
+        </div>
+        <div class="rule-alert-box warn">
+          <strong>Pickup/Delivery Time: ${escapeHtml(formatTime12h(draft.deliveryTime))}</strong><br/>
+          Orders before <strong>8:30 AM</strong> require approval from a <strong>Supervisor or Team Leader</strong>.<br/><br/>
+          Have you confirmed this order with your Supervisor / Team Leader, and do you <strong>take full responsibility</strong> for this order?
+        </div>
+        <div class="modal-btn-row">
+          <button type="button" class="btn-outline" id="rule-early-no">No — Cancel</button>
+          <button type="button" class="btn-amber" id="rule-early-yes">Yes — I Confirm</button>
+        </div>
+      `);
+      sheet.querySelectorAll('[data-close-modal], #rule-early-no').forEach(b =>
+        b.addEventListener('click', () => {
+          closeModal();
+          showToast('Order not saved — Supervisor approval required.');
+        })
+      );
+      sheet.querySelector('#rule-early-yes').addEventListener('click', () => {
+        draft.earlyApproved = true;
+        closeModal();
+        onApproved(draft);
+      });
+      return;
+    }
 
-    showToast(`Saved ${orderNo} (${totalQty} items)`);
+    onApproved(draft);
   }
 
   // =========================================================
@@ -807,15 +941,18 @@
 
     const staffView = document.getElementById('staff-mode-view');
     const bakerView = document.getElementById('baker-mode-view');
+    const subtabsEl = document.getElementById('staff-subtabs');
 
     const dayOrders = getFilteredOrdersForDate(state.selectedDate, state.ordersSearch);
 
     if (state.ordersMode === 'staff') {
       staffView.classList.remove('hidden');
+      subtabsEl.classList.remove('hidden');
       bakerView.classList.add('hidden');
       renderStaffMode(dayOrders);
     } else {
       staffView.classList.add('hidden');
+      subtabsEl.classList.add('hidden');
       bakerView.classList.remove('hidden');
       renderBakerMode(dayOrders);
     }
@@ -823,10 +960,32 @@
     updateHeaderAndBadges();
   }
 
-  function renderStaffMode(orders) {
+  function renderStaffMode(allDayOrders) {
     const container = document.getElementById('staff-mode-view');
+
+    const pickingOrders = allDayOrders.filter(isOrderInPicking);
+    const readyOrders = allDayOrders.filter(isOrderReady);
+
+    // Update 3-step arrow counts & active state
+    document.getElementById('count-subtab-all').textContent = String(allDayOrders.length);
+    document.getElementById('count-subtab-picking').textContent = String(pickingOrders.length);
+    document.getElementById('count-subtab-ready').textContent = String(readyOrders.length);
+
+    document.querySelectorAll('#staff-subtabs .arrow-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.subtab === state.staffSubTab);
+    });
+
+    let orders = allDayOrders;
+    if (state.staffSubTab === 'picking') orders = pickingOrders;
+    else if (state.staffSubTab === 'ready') orders = readyOrders;
+
     if (orders.length === 0) {
-      container.innerHTML = `<div class="empty-state">No orders found for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.</div>`;
+      const emptyMsgs = {
+        all: `No orders found for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.`,
+        picking: `No orders currently in <strong>Picking</strong>. Tap any orange order in <strong>All Orders</strong> to start picking.`,
+        ready: `No completed orders yet. Check off all items in <strong>Picking</strong> to move an order here.`,
+      };
+      container.innerHTML = `<div class="empty-state">${emptyMsgs[state.staffSubTab]}</div>`;
       return;
     }
 
@@ -845,28 +1004,60 @@
       html += `<div class="hour-header"><span>${escapeHtml(hourLabel)}</span><span>${list.length} ${list.length === 1 ? 'order' : 'orders'}</span></div>`;
 
       for (const o of list) {
+        const ready = isOrderReady(o);
+        const counts = getPickedCounts(o);
+        const statusClass = ready ? 'status-green' : 'status-orange';
+        const readinessLabel = ready
+          ? '✓ Ready'
+          : (counts.picked > 0 ? `${counts.picked}/${counts.total} Picked` : 'Not Picked');
+        const payClass = o.paid ? 'paid' : 'unpaid';
+        const payLabel = o.paid ? 'Paid' : 'Not Paid';
+        const priceStr = formatMoney(o.orderTotal);
         const cleanTel = String(o.phone || '').replace(/[^+\d]/g, '');
-        const itemsHtml = (o.items || [])
-          .map(it => `<li><span class="order-item-qty">${it.quantity}×</span><span>${escapeHtml(formatItemDisplay(it))}</span></li>`)
-          .join('');
+
+        let itemsSection = '';
+        if (state.staffSubTab === 'picking') {
+          // Concise view: show ONLY remaining unpicked items on the card!
+          const remaining = (o.items || [])
+            .map((it, idx) => ({ it, idx }))
+            .filter(x => !x.it.picked);
+
+          itemsSection = `<div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;">` +
+            remaining.map(({ it, idx }) => `
+              <div class="picking-check-item" data-quick-pick="${escapeHtml(o.orderNo)}" data-item-idx="${idx}">
+                <span class="pick-checkbox"></span>
+                <span><strong>${it.quantity}×</strong> ${escapeHtml(formatItemDisplay(it))}</span>
+              </div>
+            `).join('') + `</div>`;
+        } else {
+          const itemsHtml = (o.items || [])
+            .map(it => {
+              const mark = it.picked ? '✓ ' : '';
+              return `<li style="${it.picked ? 'color:var(--brand-green);' : ''}"><span class="order-item-qty">${mark}${it.quantity}×</span><span>${escapeHtml(formatItemDisplay(it))}</span></li>`;
+            })
+            .join('');
+          itemsSection = `<ul class="order-items-ul">${itemsHtml}</ul>`;
+        }
 
         html += `
-          <article class="order-card">
+          <article class="order-card clickable ${statusClass}" data-open-order="${escapeHtml(o.orderNo)}">
             <div class="order-card-top">
               <div class="order-id-time">
                 <span class="order-id-badge">${escapeHtml(o.orderNo)}</span>
                 <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
+                <span class="readiness-pill ${ready ? 'green' : 'orange'}">${escapeHtml(readinessLabel)}</span>
               </div>
-              <a class="phone-pill" href="tel:${escapeHtml(cleanTel)}">${escapeHtml(o.phone)}</a>
+              <span class="pay-badge ${payClass}">${payLabel}${priceStr ? ' · ' + priceStr : ''}</span>
             </div>
             <div class="order-meta-row">
               <span class="order-cust-name">${escapeHtml(o.customerName)}</span>
-              <span class="order-staff-name">By ${escapeHtml(o.takenBy)}</span>
+              <a class="phone-pill" href="tel:${escapeHtml(cleanTel)}" data-stop-card>${escapeHtml(o.phone)}</a>
             </div>
-            <ul class="order-items-ul">${itemsHtml}</ul>
+            ${itemsSection}
             ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
-            <div class="order-card-footer">
-              <button type="button" class="btn-delete-order" data-delete-order="${escapeHtml(o.orderNo)}">Delete Order</button>
+            <div class="order-card-actions">
+              <span class="order-staff-name">By ${escapeHtml(o.takenBy)}${o.earlyApproved ? ' · Sup. OK' : ''}</span>
+              <button type="button" class="btn-card-edit" data-edit-order="${escapeHtml(o.orderNo)}">Edit</button>
             </div>
           </article>
         `;
@@ -876,16 +1067,354 @@
 
     container.innerHTML = html;
 
-    container.querySelectorAll('[data-delete-order]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const orderNo = btn.dataset.deleteOrder;
-        if (confirm(`Delete order ${orderNo}?`)) {
-          state.orders = state.orders.filter(o => o.orderNo !== orderNo);
-          persistOrders(true);
+    // Prevent phone links from opening card popup
+    container.querySelectorAll('[data-stop-card]').forEach(el => {
+      el.addEventListener('click', e => e.stopPropagation());
+    });
+
+    // Quick-pick single remaining item right from Picking list
+    container.querySelectorAll('[data-quick-pick]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const orderNo = el.dataset.quickPick;
+        const idx = parseInt(el.dataset.itemIdx, 10);
+        toggleOrderItemPicked(orderNo, idx, false);
+      });
+    });
+
+    // Edit button on every order card
+    container.querySelectorAll('[data-edit-order]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEditOrderModal(btn.dataset.editOrder);
+      });
+    });
+
+    // Clicking an Order Card
+    container.querySelectorAll('[data-open-order]').forEach(card => {
+      card.addEventListener('click', () => {
+        const orderNo = card.dataset.openOrder;
+        const order = state.orders.find(o => o.orderNo === orderNo);
+        if (!order) return;
+
+        // If clicking an Orange (unpicked) order in All Orders -> move to Picking tab & open Picking popup!
+        if (state.staffSubTab === 'all' && !isOrderReady(order)) {
+          if (!order.inPicking) {
+            order.inPicking = true;
+            persistOrders(true);
+          }
+          state.staffSubTab = 'picking';
           renderOrdersTab();
-          showToast(`Deleted ${orderNo}`);
+        }
+        openOrderPopup(orderNo);
+      });
+    });
+  }
+
+  function toggleOrderItemPicked(orderNo, itemIdx, refreshPopup = true) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order || !order.items || !order.items[itemIdx]) return;
+
+    const wasReady = isOrderReady(order);
+    order.items[itemIdx].picked = !order.items[itemIdx].picked;
+
+    const nowReady = isOrderReady(order);
+    if (nowReady) {
+      order.inPicking = false;
+      persistOrders(true);
+      if (!wasReady) {
+        state.staffSubTab = 'ready';
+        showToast(`${orderNo} is 100% picked & Ready!`);
+      }
+    } else {
+      order.inPicking = true;
+      persistOrders(true);
+      if (wasReady) {
+        state.staffSubTab = 'picking';
+        showToast(`${orderNo} moved back to Picking`);
+      }
+    }
+
+    renderOrdersTab();
+    if (refreshPopup) openOrderPopup(orderNo);
+  }
+
+  function openOrderPopup(orderNo) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order) return;
+
+    const ready = isOrderReady(order);
+    const counts = getPickedCounts(order);
+    const priceStr = formatMoney(order.orderTotal);
+    const cleanTel = String(order.phone || '').replace(/[^+\d]/g, '');
+
+    const checklistHtml = (order.items || []).map((it, idx) => `
+      <div class="picking-check-item ${it.picked ? 'is-picked' : ''}" data-popup-pick="${idx}">
+        <span class="pick-checkbox">${it.picked ? '✓' : ''}</span>
+        <div style="flex:1;">
+          <div style="font-size:14px;font-weight:700;">${it.quantity}× ${escapeHtml(formatItemDisplay(it))}</div>
+          <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(it.category || '')}</div>
+        </div>
+      </div>
+    `).join('');
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="order-id-badge">${escapeHtml(order.orderNo)}</span>
+            <span class="readiness-pill ${ready ? 'green' : 'orange'}">${ready ? '✓ Ready' : `${counts.picked}/${counts.total} Picked`}</span>
+            ${priceStr ? `<span class="price-badge">${priceStr}</span>` : ''}
+          </div>
+          <h2 class="modal-title" style="margin-top:4px;">${escapeHtml(order.customerName)}</h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--text-muted);">
+        <span><strong>${escapeHtml(formatTime12h(order.deliveryTime))}</strong> · ${escapeHtml(formatShortDate(order.deliveryDate))} · By ${escapeHtml(order.takenBy)}</span>
+        <a class="phone-pill" href="tel:${escapeHtml(cleanTel)}">${escapeHtml(order.phone)}</a>
+      </div>
+
+      ${order.notes ? `<div class="order-note-box">Note: ${escapeHtml(order.notes)}</div>` : ''}
+
+      <div class="field">
+        <label>Payment Status</label>
+        <div class="pay-toggle" id="popup-pay-toggle">
+          <button type="button" class="pay-btn unpaid ${!order.paid ? 'active' : ''}" data-pop-paid="false">Not Paid</button>
+          <button type="button" class="pay-btn paid ${order.paid ? 'active' : ''}" data-pop-paid="true">Paid</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Tap items as you pick them (${counts.picked}/${counts.total})</label>
+        <div style="display:flex;flex-direction:column;gap:7px;">${checklistHtml}</div>
+      </div>
+
+      <div class="modal-btn-row">
+        <button type="button" class="btn-outline" id="popup-btn-edit">Edit Order</button>
+        <button type="button" class="btn-primary" data-close-modal>Done</button>
+      </div>
+      <button type="button" class="btn-ghost-link" style="color:var(--danger);padding:4px;" id="popup-btn-delete">Delete Order</button>
+    `);
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    sheet.querySelectorAll('[data-pop-paid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        order.paid = btn.dataset.popPaid === 'true';
+        persistOrders(true);
+        renderOrdersTab();
+        openOrderPopup(orderNo);
+        showToast(`${orderNo} marked ${order.paid ? 'PAID' : 'NOT PAID'}`);
+      });
+    });
+
+    sheet.querySelectorAll('[data-popup-pick]').forEach(row => {
+      row.addEventListener('click', () => {
+        const idx = parseInt(row.dataset.popupPick, 10);
+        toggleOrderItemPicked(orderNo, idx, true);
+      });
+    });
+
+    sheet.querySelector('#popup-btn-edit').addEventListener('click', () => {
+      openEditOrderModal(orderNo);
+    });
+
+    sheet.querySelector('#popup-btn-delete').addEventListener('click', () => {
+      if (confirm(`Delete order ${orderNo}?`)) {
+        state.orders = state.orders.filter(o => o.orderNo !== orderNo);
+        persistOrders(true);
+        closeModal();
+        renderOrdersTab();
+        showToast(`Deleted ${orderNo}`);
+      }
+    });
+  }
+
+  function openEditOrderModal(orderNo) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order) return;
+
+    const staffOptionsHtml = ROSTER_STAFF.map(s =>
+      `<option value="${escapeHtml(s.name)}" ${order.takenBy === s.name ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.team)})</option>`
+    ).join('');
+    const customStaff = !ROSTER_STAFF.some(s => s.name === order.takenBy);
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Edit ${escapeHtml(order.orderNo)}</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+
+      <div class="field-grid-2">
+        <div class="field">
+          <label>Customer Name *</label>
+          <input id="edit-cust-name" type="text" value="${escapeHtml(order.customerName)}" />
+        </div>
+        <div class="field">
+          <label>Phone *</label>
+          <input id="edit-cust-phone" type="tel" value="${escapeHtml(order.phone)}" />
+        </div>
+      </div>
+
+      <div class="field-grid-2">
+        <div class="field">
+          <label>Delivery Date *</label>
+          <input id="edit-date" type="date" value="${escapeHtml(order.deliveryDate)}" />
+        </div>
+        <div class="field">
+          <label>Delivery Time *</label>
+          <input id="edit-time" type="time" value="${escapeHtml(order.deliveryTime)}" />
+        </div>
+      </div>
+
+      <div class="field-grid-2">
+        <div class="field">
+          <label>Order Value ($)</label>
+          <input id="edit-total" type="number" inputmode="decimal" min="0" step="0.01" value="${order.orderTotal ? Number(order.orderTotal).toFixed(2) : ''}" placeholder="0.00" />
+        </div>
+        <div class="field">
+          <label>Payment Status</label>
+          <div class="pay-toggle" id="edit-pay-toggle">
+            <button type="button" class="pay-btn unpaid ${!order.paid ? 'active' : ''}" data-edit-paid="false">Not Paid</button>
+            <button type="button" class="pay-btn paid ${order.paid ? 'active' : ''}" data-edit-paid="true">Paid</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Order Taken By *</label>
+        <select id="edit-taken-by">
+          ${staffOptionsHtml}
+          <option value="__other__" ${customStaff ? 'selected' : ''}>Other...</option>
+        </select>
+        <input id="edit-taken-by-custom" type="text" class="${customStaff ? '' : 'hidden'}" value="${customStaff ? escapeHtml(order.takenBy) : ''}" placeholder="Enter staff name..." />
+      </div>
+
+      <div class="field">
+        <label>Notes</label>
+        <textarea id="edit-notes" rows="2">${escapeHtml(order.notes || '')}</textarea>
+      </div>
+
+      <div class="field">
+        <label>Order Items</label>
+        <div id="edit-items-list" class="items-list"></div>
+        <button type="button" id="edit-btn-add-item" class="btn-dashed" style="margin-top:6px;">+ Add Item</button>
+      </div>
+
+      <div class="modal-btn-row">
+        <button type="button" class="btn-outline" data-close-modal>Cancel</button>
+        <button type="button" class="btn-primary" id="edit-btn-save">Save Changes</button>
+      </div>
+    `);
+
+    let editPaid = !!order.paid;
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    sheet.querySelectorAll('[data-edit-paid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        editPaid = btn.dataset.editPaid === 'true';
+        sheet.querySelectorAll('[data-edit-paid]').forEach(b =>
+          b.classList.toggle('active', (b.dataset.editPaid === 'true') === editPaid)
+        );
+      });
+    });
+
+    const editStaffSel = sheet.querySelector('#edit-taken-by');
+    const editStaffCust = sheet.querySelector('#edit-taken-by-custom');
+    editStaffSel.addEventListener('change', () => {
+      editStaffCust.classList.toggle('hidden', editStaffSel.value !== '__other__');
+    });
+
+    const editList = sheet.querySelector('#edit-items-list');
+    (order.items || []).forEach(it => {
+      const rowWrap = createOrderItemRow(String(it.quantity), it.productName, it.unit || 'Each', it.option || '');
+      rowWrap.dataset.wasPicked = it.picked ? 'true' : 'false';
+      // Pre-select topping/slice chips if present
+      if (it.option) {
+        const optBar = rowWrap.querySelector('.item-options-bar');
+        const parts = it.option.split(',').map(s => s.trim());
+        parts.forEach(pt => {
+          if (SEED_TOPPINGS.includes(pt)) optBar.dataset.selectedTopping = pt;
+          if (LOAF_SLICES.includes(pt)) optBar.dataset.selectedSlice = pt;
+        });
+        optBar.querySelectorAll('.opt-chip').forEach(c => {
+          c.classList.toggle('active', parts.includes(c.textContent));
+        });
+      }
+      editList.appendChild(rowWrap);
+    });
+
+    sheet.querySelector('#edit-btn-add-item').addEventListener('click', () => {
+      const nr = createOrderItemRow();
+      editList.appendChild(nr);
+      nr.querySelector('.item-prod-input').focus();
+    });
+
+    sheet.querySelector('#edit-btn-save').addEventListener('click', () => {
+      const newName = sheet.querySelector('#edit-cust-name').value.trim();
+      const newPhone = sheet.querySelector('#edit-cust-phone').value.trim();
+      const newDate = sheet.querySelector('#edit-date').value;
+      const newTime = sheet.querySelector('#edit-time').value;
+      const newTotal = Math.max(0, parseFloat(sheet.querySelector('#edit-total').value) || 0);
+      const newStaff = editStaffSel.value === '__other__' ? editStaffCust.value.trim() : editStaffSel.value;
+      const newNotes = sheet.querySelector('#edit-notes').value.trim();
+
+      if (!newName || !newPhone || !newDate || !newTime || !newStaff) {
+        showToast('Please fill in all required fields.');
+        return;
+      }
+
+      const newItems = [];
+      editList.querySelectorAll('.item-row-wrap').forEach(w => {
+        const q = parseInt(w.querySelector('.item-qty').value, 10);
+        const u = w.querySelector('.item-unit').value;
+        const p = w.querySelector('.item-prod-input').value.trim();
+        const optBar = w.querySelector('.item-options-bar');
+        const optParts = [];
+        if (optBar && !optBar.classList.contains('hidden')) {
+          if (optBar.dataset.selectedTopping) optParts.push(optBar.dataset.selectedTopping);
+          if (optBar.dataset.selectedSlice) optParts.push(optBar.dataset.selectedSlice);
+        }
+        if (p && q > 0) {
+          newItems.push({
+            lineNo: newItems.length + 1,
+            quantity: q,
+            unit: u,
+            productName: p,
+            option: optParts.join(', '),
+            category: findProductCategory(p),
+            picked: w.dataset.wasPicked === 'true',
+          });
         }
       });
+
+      if (newItems.length === 0) {
+        showToast('Order must have at least 1 item.');
+        return;
+      }
+
+      if (newTotal > 30 && !editPaid) {
+        showToast('Orders over $30 must be marked PAID before saving.');
+        return;
+      }
+
+      order.customerName = newName;
+      order.phone = newPhone;
+      order.deliveryDate = newDate;
+      order.deliveryTime = newTime;
+      order.orderTotal = newTotal;
+      order.paid = editPaid;
+      order.takenBy = newStaff;
+      order.notes = newNotes;
+      order.items = newItems;
+      order.totalQty = newItems.reduce((s, i) => s + i.quantity, 0);
+
+      persistOrders(true);
+      closeModal();
+      renderOrdersTab();
+      showToast(`Updated ${order.orderNo}`);
     });
   }
 
@@ -1251,16 +1780,20 @@
       Customer_Name: o.customerName,
       Phone: String(o.phone || ''),
       Taken_By: o.takenBy,
+      Order_Total: Number(o.orderTotal) || 0,
+      Payment_Status: o.paid ? 'Paid' : 'Not Paid',
+      Picking_Status: isOrderReady(o) ? 'Ready' : (isOrderInPicking(o) ? 'Picking' : 'Pending'),
+      Early_Approved: o.earlyApproved ? 'Yes' : 'No',
       Notes: o.notes || '',
       Total_Qty: Number(o.totalQty) || 0,
       Created_At: o.createdAt || '',
     }));
     const wsOrders = XLSX.utils.json_to_sheet(ordersRows, {
-      header: ['Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone', 'Taken_By', 'Notes', 'Total_Qty', 'Created_At'],
+      header: ['Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone', 'Taken_By', 'Order_Total', 'Payment_Status', 'Picking_Status', 'Early_Approved', 'Notes', 'Total_Qty', 'Created_At'],
     });
     wsOrders['!cols'] = [
       { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 22 },
-      { wch: 16 }, { wch: 14 }, { wch: 28 }, { wch: 10 }, { wch: 18 },
+      { wch: 16 }, { wch: 14 }, { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 10 }, { wch: 18 },
     ];
     XLSX.utils.book_append_sheet(wb, wsOrders, 'Orders');
 
@@ -1276,13 +1809,14 @@
           Product_Name: it.productName,
           Option: it.option || '',
           Category: it.category || findProductCategory(it.productName),
+          Picked: it.picked ? 'Yes' : 'No',
         });
       });
     }
     const wsItems = XLSX.utils.json_to_sheet(itemRows, {
-      header: ['Order_No', 'Line_No', 'Quantity', 'Unit', 'Product_Name', 'Option', 'Category'],
+      header: ['Order_No', 'Line_No', 'Quantity', 'Unit', 'Product_Name', 'Option', 'Category', 'Picked'],
     });
-    wsItems['!cols'] = [{ wch: 12 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 16 }];
+    wsItems['!cols'] = [{ wch: 12 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 9 }];
     XLSX.utils.book_append_sheet(wb, wsItems, 'Order_Items');
 
     // Sheet 3: Products
@@ -1367,6 +1901,7 @@
             productName: String(r.Product_Name || '').trim(),
             option: String(r.Option || '').trim(),
             category: String(r.Category || '').trim() || 'Other',
+            picked: String(r.Picked || '').toLowerCase() === 'yes',
           });
         }
 
@@ -1376,6 +1911,7 @@
             const id = String(r.Order_No).trim();
             const items = itemsByOrder.get(id) || [];
             const calcQty = items.reduce((s, i) => s + i.quantity, 0);
+            const pickSt = String(r.Picking_Status || '').toLowerCase();
             return {
               orderNo: id,
               deliveryDate: String(r.Delivery_Date || '').trim(),
@@ -1383,6 +1919,10 @@
               customerName: String(r.Customer_Name || '').trim(),
               phone: String(r.Phone || '').trim(),
               takenBy: String(r.Taken_By || '').trim(),
+              orderTotal: Number(r.Order_Total) || 0,
+              paid: String(r.Payment_Status || '').toLowerCase() === 'paid',
+              earlyApproved: String(r.Early_Approved || '').toLowerCase() === 'yes',
+              inPicking: pickSt === 'picking',
               notes: String(r.Notes || '').trim(),
               totalQty: Number(r.Total_Qty) || calcQty,
               createdAt: String(r.Created_At || '').trim(),
@@ -1615,6 +2155,21 @@
     });
 
     // Tab 1: New Order events
+    document.querySelectorAll('#new-pay-toggle .pay-btn').forEach(btn => {
+      btn.addEventListener('click', () => setNewOrderPaidUI(btn.dataset.paid === 'true'));
+    });
+
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop') closeModal();
+    });
+
+    document.querySelectorAll('#staff-subtabs .arrow-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.staffSubTab = btn.dataset.subtab;
+        renderOrdersTab();
+      });
+    });
+
     document.getElementById('btn-add-item').addEventListener('click', () => {
       const list = document.getElementById('order-items-list');
       const newRow = createOrderItemRow();
@@ -1626,7 +2181,9 @@
     document.getElementById('btn-reset-form').addEventListener('click', () => {
       document.getElementById('cust-name').value = '';
       document.getElementById('cust-phone').value = '';
+      document.getElementById('order-total').value = '';
       document.getElementById('order-notes').value = '';
+      setNewOrderPaidUI(false);
       document.getElementById('form-error').classList.add('hidden');
       resetOrderRows();
       showToast('Form cleared');
