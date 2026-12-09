@@ -967,6 +967,15 @@
     const subtabsEl = document.getElementById('staff-subtabs');
 
     const dayOrders = getFilteredOrdersForDate(state.selectedDate, state.ordersSearch);
+    const allForDate = getFilteredOrdersForDate(state.selectedDate);
+
+    // Update inline 1-tap Batch Print Labels button in Tab Orders
+    const inlineBatchBtn = document.getElementById('btn-orders-batch-labels');
+    const inlineBatchTxt = document.getElementById('btn-orders-batch-text');
+    if (inlineBatchBtn && inlineBatchTxt) {
+      inlineBatchBtn.disabled = allForDate.length === 0;
+      inlineBatchTxt.textContent = `Print All Labels (${allForDate.length}) — 50×50`;
+    }
 
     if (state.ordersMode === 'staff') {
       staffView.classList.remove('hidden');
@@ -1572,8 +1581,10 @@
     });
   }
 
-  async function handleBatchPrintLabels() {
-    const targetDate = document.getElementById('print-date-picker').value || state.selectedDate;
+  async function handleBatchPrintLabels(explicitDate) {
+    const targetDate = typeof explicitDate === 'string' && explicitDate
+      ? explicitDate
+      : (document.getElementById('print-date-picker').value || state.selectedDate);
     const dayOrders = getFilteredOrdersForDate(targetDate);
     if (dayOrders.length === 0) {
       showToast(`No orders on ${formatDisplayDate(targetDate)} to print labels.`);
@@ -2524,7 +2535,8 @@
       });
     });
     document.getElementById('btn-print-sheet').addEventListener('click', handlePrintDailySheet);
-    document.getElementById('btn-batch-labels').addEventListener('click', handleBatchPrintLabels);
+    document.getElementById('btn-batch-labels').addEventListener('click', () => handleBatchPrintLabels());
+    document.getElementById('btn-orders-batch-labels').addEventListener('click', () => handleBatchPrintLabels(state.selectedDate));
 
     // Handle QR Code deep-link (?order=ORD-xxxx) on startup
     handleUrlOrderDeepLink();

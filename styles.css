@@ -1625,6 +1625,33 @@ textarea {
   color: #FFFFFF;
 }
 
+.btn-batch-inline {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1.5px solid var(--brand-green);
+  background: var(--brand-green-soft);
+  color: var(--brand-green);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.btn-batch-inline:active {
+  background: var(--brand-green);
+  color: #FFFFFF;
+}
+
+.btn-batch-inline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* =========================================
    PRINT STYLESHEET (A4 Clean Staff / Baker)
 ========================================= */
