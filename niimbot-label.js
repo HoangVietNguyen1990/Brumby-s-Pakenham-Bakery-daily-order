@@ -314,7 +314,7 @@
     const client = await ensureBluetoothConnected(onStatus);
 
     const taskName = (typeof client.getPrintTaskType === 'function' && client.getPrintTaskType()) || 'B1';
-    const pageColor = window.niimbluelib.PageColorType ? window.niimbluelib.PageColorType.White : 0;
+    const pageColor = 0; // 0 = Monochrome (required by Niimbot B1 printTask.isSupportColor(0))
 
     for (let i = 1; i <= copies; i++) {
       if (onStatus) onStatus(`Printing label ${i} of ${copies}...`);
@@ -325,16 +325,12 @@
         bagTotal: copies,
       });
 
-      let encoded;
-      try {
-        encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
-      } catch {
-        encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, 'top');
-      }
+      const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
 
+      const taskOpts = { totalPages: 1, density: 3, pageColor };
       const printTask = client.abstraction
-        ? client.abstraction.newPrintTask(taskName, { totalPages: 1, density: 3 })
-        : client.protocol.newPrintTask(taskName, { totalPages: 1, density: 3, pageColor });
+        ? client.abstraction.newPrintTask(taskName, taskOpts)
+        : client.protocol.newPrintTask(taskName, taskOpts);
 
       await printTask.printInit();
       await printTask.printPage(encoded, 1);
