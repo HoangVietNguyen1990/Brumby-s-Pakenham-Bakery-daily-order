@@ -61,7 +61,7 @@
     activeTab: 'new',
     ordersMode: 'staff',       // 'staff' | 'baker'
     staffSubTab: 'all',        // 'all' | 'picking' | 'ready'
-    newOrderPaid: false,       // Paid toggle on New Order form
+    newOrderPaid: null,        // null = unselected (required), true = Paid, false = Not Paid
     bakerFilter: 'split',      // 'split' | 'before' | 'after'
     printMode: 'staff',        // 'staff' | 'baker'
     selectedDate: getTodayISO(),
@@ -708,15 +708,17 @@
     const timeEl = document.getElementById('delivery-time');
     const takenByEl = document.getElementById('taken-by');
     const takenByCustomEl = document.getElementById('taken-by-custom');
-    const orderTotalEl = document.getElementById('order-total');
     const discountEl = document.getElementById('order-discount');
+    const payToggleEl = document.getElementById('new-pay-toggle');
     const notesEl = document.getElementById('order-notes');
 
-    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl].forEach(el => el.classList.remove('invalid'));
+    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl, payToggleEl].forEach(el => {
+      if (el) el.classList.remove('invalid');
+    });
 
     const isOtherStaff = takenByEl.value === '__other__';
     const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
-    const orderTotal = Math.max(0, parseFloat(orderTotalEl.value) || 0);
+    const orderTotal = 0;
     const discount = discountEl ? discountEl.value.trim() : '';
 
     const missing = [];
@@ -727,6 +729,10 @@
     if (!resolvedStaff) {
       (isOtherStaff ? takenByCustomEl : takenByEl).classList.add('invalid');
       missing.push('Order Taken By');
+    }
+    if (state.newOrderPaid === null) {
+      if (payToggleEl) payToggleEl.classList.add('invalid');
+      missing.push('Payment Status');
     }
 
     const items = [];
@@ -832,10 +838,9 @@
       // Reset customer fields & 4 rows
       custNameEl.value = '';
       phoneEl.value = '';
-      orderTotalEl.value = '';
       if (discountEl) discountEl.value = '';
       notesEl.value = '';
-      setNewOrderPaidUI(false);
+      setNewOrderPaidUI(null);
       resetOrderRows();
       updateHeaderAndBadges();
 
@@ -867,9 +872,12 @@
   }
 
   function setNewOrderPaidUI(isPaid) {
-    state.newOrderPaid = !!isPaid;
+    state.newOrderPaid = isPaid === null || isPaid === undefined ? null : !!isPaid;
+    const toggle = document.getElementById('new-pay-toggle');
+    if (toggle && state.newOrderPaid !== null) toggle.classList.remove('invalid');
     document.querySelectorAll('#new-pay-toggle .pay-btn').forEach(btn => {
-      btn.classList.toggle('active', (btn.dataset.paid === 'true') === state.newOrderPaid);
+      const btnVal = btn.dataset.paid === 'true';
+      btn.classList.toggle('active', state.newOrderPaid !== null && btnVal === state.newOrderPaid);
     });
   }
 
@@ -1085,7 +1093,7 @@
                 <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
                 <span class="readiness-pill ${ready ? 'green' : 'orange'}">${escapeHtml(readinessLabel)}</span>
               </div>
-              <span class="pay-badge ${payClass}">${payLabel}${priceStr ? ' · ' + priceStr : ''}${escapeHtml(discStr)}</span>
+              <span class="pay-badge ${payClass}">${payLabel}${escapeHtml(discStr)}</span>
             </div>
             <div class="order-meta-row">
               <span class="order-cust-name">${escapeHtml(o.customerName)}</span>
@@ -1212,7 +1220,6 @@
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="order-id-badge">${escapeHtml(order.orderNo)}</span>
             <span class="readiness-pill ${ready ? 'green' : 'orange'}">${ready ? '✓ Ready' : `${counts.picked}/${counts.total} Picked`}</span>
-            ${priceStr ? `<span class="price-badge">${priceStr}</span>` : ''}
             ${order.discount ? `<span class="price-badge">Disc: ${escapeHtml(order.discount)}</span>` : ''}
           </div>
           <h2 class="modal-title" style="margin-top:4px;">${escapeHtml(order.customerName)}</h2>
@@ -1323,17 +1330,11 @@
         </div>
       </div>
 
-      <div class="field-grid-2">
-        <div class="field">
-          <label>Order Value ($)</label>
-          <input id="edit-total" type="number" inputmode="decimal" min="0" step="0.01" value="${order.orderTotal ? Number(order.orderTotal).toFixed(2) : ''}" placeholder="0.00" />
-        </div>
-        <div class="field">
-          <label>Payment Status</label>
-          <div class="pay-toggle" id="edit-pay-toggle">
-            <button type="button" class="pay-btn unpaid ${!order.paid ? 'active' : ''}" data-edit-paid="false">Not Paid</button>
-            <button type="button" class="pay-btn paid ${order.paid ? 'active' : ''}" data-edit-paid="true">Paid</button>
-          </div>
+      <div class="field">
+        <label>Payment Status</label>
+        <div class="pay-toggle" id="edit-pay-toggle">
+          <button type="button" class="pay-btn unpaid ${!order.paid ? 'active' : ''}" data-edit-paid="false">Not Paid</button>
+          <button type="button" class="pay-btn paid ${order.paid ? 'active' : ''}" data-edit-paid="true">Paid</button>
         </div>
       </div>
 
@@ -1416,7 +1417,6 @@
       const newPhone = sheet.querySelector('#edit-cust-phone').value.trim();
       const newDate = sheet.querySelector('#edit-date').value;
       const newTime = sheet.querySelector('#edit-time').value;
-      const newTotal = Math.max(0, parseFloat(sheet.querySelector('#edit-total').value) || 0);
       const newDiscount = sheet.querySelector('#edit-discount').value.trim();
       const newStaff = editStaffSel.value === '__other__' ? editStaffCust.value.trim() : editStaffSel.value;
       const newNotes = sheet.querySelector('#edit-notes').value.trim();
@@ -1455,16 +1455,10 @@
         return;
       }
 
-      if (newTotal > 30 && !editPaid) {
-        showToast('Orders over $30 must be marked PAID before saving.');
-        return;
-      }
-
       order.customerName = newName;
       order.phone = newPhone;
       order.deliveryDate = newDate;
       order.deliveryTime = newTime;
-      order.orderTotal = newTotal;
       order.discount = newDiscount;
       order.paid = editPaid;
       order.takenBy = newStaff;
@@ -2465,11 +2459,10 @@
     document.getElementById('btn-reset-form').addEventListener('click', () => {
       document.getElementById('cust-name').value = '';
       document.getElementById('cust-phone').value = '';
-      document.getElementById('order-total').value = '';
       const discReset = document.getElementById('order-discount');
       if (discReset) discReset.value = '';
       document.getElementById('order-notes').value = '';
-      setNewOrderPaidUI(false);
+      setNewOrderPaidUI(null);
       document.getElementById('form-error').classList.add('hidden');
       resetOrderRows();
       showToast('Form cleared');

@@ -149,43 +149,28 @@
     const timeDate = `${formatTimeShort(order.deliveryTime)} · ${formatDateShort(order.deliveryDate)}`;
     ctx.fillText(timeDate, W - pad, headerH / 2 + 1);
 
-    // 2. Customer Info (left) + Payment & Value Box (right)
-    let y = headerH + (isCompact ? 5 : 9);
-    const payBoxW = 114;
-    const payBoxH = isCompact ? 40 : 48;
+    // 2. Customer Info (left) + Payment Status Box (right — no price)
+    let y = headerH + (isCompact ? 6 : 10);
+    const payBoxW = 104;
+    const payBoxH = isCompact ? 34 : 40;
     const payBoxX = W - pad - payBoxW;
-
-    // Two-tier Payment + Value Box: top = PAID/UNPAID, bottom = crisp black-on-white $Price
-    const hasPrice = Number(order.orderTotal) > 0;
-    const priceStr = hasPrice ? `$${Number(order.orderTotal).toFixed(2)}` : '$--';
-    const topBandH = Math.round(payBoxH * 0.48);
-
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(payBoxX + 0.75, y + 0.75, payBoxW - 1.5, payBoxH - 1.5);
 
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     if (order.paid) {
       ctx.fillStyle = '#000000';
-      ctx.fillRect(payBoxX + 1, y + 1, payBoxW - 2, topBandH);
+      ctx.fillRect(payBoxX, y, payBoxW, payBoxH);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `700 13px ${FONT_FAM}`;
-      ctx.fillText('PAID', payBoxX + payBoxW / 2, y + 1 + topBandH / 2);
+      ctx.font = `700 ${isCompact ? 17 : 19}px ${FONT_FAM}`;
+      ctx.fillText('PAID', payBoxX + payBoxW / 2, y + payBoxH / 2 + 1);
     } else {
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(payBoxX + 1, y + 1, payBoxW - 2, payBoxH - 2);
       ctx.fillStyle = '#000000';
-      ctx.font = `700 13px ${FONT_FAM}`;
-      ctx.fillText('UNPAID', payBoxX + payBoxW / 2, y + 1 + topBandH / 2);
-      ctx.beginPath();
-      ctx.moveTo(payBoxX + 1, y + topBandH + 0.5);
-      ctx.lineTo(payBoxX + payBoxW - 1, y + topBandH + 0.5);
-      ctx.stroke();
+      ctx.font = `700 ${isCompact ? 16 : 18}px ${FONT_FAM}`;
+      ctx.fillText('UNPAID', payBoxX + payBoxW / 2, y + payBoxH / 2 + 1);
     }
-
-    // Bottom band: Always pure white background + crisp black price text
-    ctx.fillStyle = '#000000';
-    ctx.font = `700 ${isCompact ? 15 : 17}px ${FONT_FAM}`;
-    ctx.fillText(priceStr, payBoxX + payBoxW / 2, y + topBandH + (payBoxH - topBandH) / 2 + 1);
 
     // Customer Name & Phone on Left (clean, thinner readable strokes)
     const custMaxW = payBoxX - pad - 8;

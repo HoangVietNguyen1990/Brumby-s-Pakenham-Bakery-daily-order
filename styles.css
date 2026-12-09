@@ -1251,6 +1251,11 @@ textarea {
   min-height: 44px;
 }
 
+.pay-toggle.invalid {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .pay-btn {
   border: none;
   border-radius: 7px;

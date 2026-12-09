@@ -69,17 +69,11 @@
               <input id="taken-by-custom" type="text" class="hidden" placeholder="Enter staff name..." autocomplete="off" />
             </div>
 
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="order-total">Order Value ($)</label>
-                <input id="order-total" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" />
-              </div>
-              <div class="field">
-                <label>Payment Status</label>
-                <div class="pay-toggle" id="new-pay-toggle">
-                  <button type="button" class="pay-btn active unpaid" data-paid="false">Not Paid</button>
-                  <button type="button" class="pay-btn paid" data-paid="true">Paid</button>
-                </div>
+            <div class="field">
+              <label>Payment Status <span class="req">*</span></label>
+              <div class="pay-toggle" id="new-pay-toggle">
+                <button type="button" class="pay-btn unpaid" data-paid="false">Not Paid</button>
+                <button type="button" class="pay-btn paid" data-paid="true">Paid</button>
               </div>
             </div>
 
