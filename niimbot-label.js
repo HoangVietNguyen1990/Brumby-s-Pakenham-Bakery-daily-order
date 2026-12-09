@@ -130,115 +130,119 @@
     const pad = 10;
     const W = dim.width;
     const H = dim.height;
+    const isCompact = sizeKey === '50x30';
+    const FONT_FAM = '"Segoe UI", Arial, Helvetica, sans-serif';
 
-    // 1. Solid Black Header Bar (Order No + Pickup Time + Date)
-    const headerH = sizeKey === '50x30' ? 40 : 48;
+    // 1. Crisp Header Bar (Order No + Pickup Time + Date)
+    const headerH = isCompact ? 34 : 44;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, W, headerH);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = sizeKey === '50x30' ? '900 22px Arial, sans-serif' : '900 25px Arial, sans-serif';
+    ctx.font = isCompact ? `700 19px ${FONT_FAM}` : `700 23px ${FONT_FAM}`;
     ctx.fillText(order.orderNo || 'ORD', pad, headerH / 2 + 1);
 
     ctx.textAlign = 'right';
-    ctx.font = sizeKey === '50x30' ? '800 18px Arial, sans-serif' : '800 21px Arial, sans-serif';
+    ctx.font = isCompact ? `600 16px ${FONT_FAM}` : `600 19px ${FONT_FAM}`;
     const timeDate = `${formatTimeShort(order.deliveryTime)} · ${formatDateShort(order.deliveryDate)}`;
     ctx.fillText(timeDate, W - pad, headerH / 2 + 1);
 
     // 2. Customer Info (left) + Payment Badge (right)
-    let y = headerH + 10;
-    const payBoxW = 114;
-    const payBoxH = sizeKey === '50x30' ? 42 : 48;
+    let y = headerH + (isCompact ? 6 : 10);
+    const payBoxW = 108;
+    const payBoxH = isCompact ? 36 : 44;
     const payBoxX = W - pad - payBoxW;
 
-    // Payment Box
+    // Payment Box (crisp thin strokes so thermal heat doesn't bleed)
     const priceStr = Number(order.orderTotal) > 0 ? `$${Number(order.orderTotal).toFixed(2)}` : '';
     if (order.paid) {
       ctx.fillStyle = '#000000';
       ctx.fillRect(payBoxX, y, payBoxW, payBoxH);
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
-      ctx.font = '900 19px Arial, sans-serif';
-      ctx.fillText('PAID', payBoxX + payBoxW / 2, y + (priceStr ? 17 : payBoxH / 2 + 1));
+      ctx.font = `700 16px ${FONT_FAM}`;
+      ctx.fillText('PAID', payBoxX + payBoxW / 2, y + (priceStr ? 13 : payBoxH / 2 + 1));
       if (priceStr) {
-        ctx.font = '700 13px Arial, sans-serif';
-        ctx.fillText(priceStr, payBoxX + payBoxW / 2, y + 36);
+        ctx.font = `400 12px ${FONT_FAM}`;
+        ctx.fillText(priceStr, payBoxX + payBoxW / 2, y + 28);
       }
     } else {
       ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(payBoxX + 1.5, y + 1.5, payBoxW - 3, payBoxH - 3);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(payBoxX + 1, y + 1, payBoxW - 2, payBoxH - 2);
       ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';
-      ctx.font = '900 17px Arial, sans-serif';
-      ctx.fillText('UNPAID', payBoxX + payBoxW / 2, y + (priceStr ? 16 : payBoxH / 2 + 1));
+      ctx.font = `700 15px ${FONT_FAM}`;
+      ctx.fillText('UNPAID', payBoxX + payBoxW / 2, y + (priceStr ? 12 : payBoxH / 2 + 1));
       if (priceStr) {
-        ctx.font = '800 14px Arial, sans-serif';
-        ctx.fillText(priceStr, payBoxX + payBoxW / 2, y + 35);
+        ctx.font = `600 13px ${FONT_FAM}`;
+        ctx.fillText(priceStr, payBoxX + payBoxW / 2, y + 27);
       }
     }
 
-    // Customer Name & Phone on Left
+    // Customer Name & Phone on Left (clean, thinner readable strokes)
     const custMaxW = payBoxX - pad - 8;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#000000';
-    ctx.font = '900 20px Arial, sans-serif';
+    ctx.font = isCompact ? `600 18px ${FONT_FAM}` : `600 20px ${FONT_FAM}`;
     const nameLines = wrapLines(ctx, order.customerName || 'Customer', custMaxW, 1);
     ctx.fillText(nameLines[0] || '', pad, y);
 
-    ctx.font = '700 14px Arial, sans-serif';
+    ctx.font = `400 14px ${FONT_FAM}`;
     const phoneMeta = `${order.phone || ''}${order.takenBy ? ' · ' + order.takenBy : ''}`;
     const phoneLines = wrapLines(ctx, phoneMeta, custMaxW, 1);
-    ctx.fillText(phoneLines[0] || '', pad, y + 26);
+    ctx.fillText(phoneLines[0] || '', pad, y + (isCompact ? 21 : 24));
 
-    y += payBoxH + 8;
+    y += payBoxH + (isCompact ? 6 : 8);
 
-    // Divider line
+    // Thin crisp divider line (1px)
     ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(pad, y);
-    ctx.lineTo(W - pad, y);
+    ctx.moveTo(pad, y + 0.5);
+    ctx.lineTo(W - pad, y + 0.5);
     ctx.stroke();
 
-    y += 8;
+    y += 6;
 
     // 3. Body Area: Items List (Left) + QR Code (Right)
-    const footerH = 26;
+    const footerH = isCompact ? 24 : 26;
     const footerY = H - footerH;
-    const qrSize = sizeKey === '50x30' ? 98 : 118;
+    const qrSize = isCompact ? 90 : 118;
     const qrX = W - pad - qrSize;
     const qrY = y;
 
     const qrUrl = buildOrderDeepLink(order.orderNo || '');
     drawQrOnCanvas(ctx, qrUrl, qrX, qrY, qrSize);
 
+    // SCAN TO PICK positioned safely above footerY (14px clearance on 50x30)
     ctx.fillStyle = '#000000';
     ctx.textAlign = 'center';
-    ctx.font = '800 11px Arial, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.font = `600 11px ${FONT_FAM}`;
     ctx.fillText('SCAN TO PICK', qrX + qrSize / 2, qrY + qrSize + 4);
 
-    // Items list
-    const itemsMaxW = qrX - pad - 8;
+    // Items list (crisp 500/400 weight + generous line height so characters never stick)
+    const itemsMaxW = qrX - pad - 10;
     const fullMaxW = W - pad * 2;
     const items = Array.isArray(order.items) ? order.items : [];
-    const lineH = sizeKey === '50x30' ? 18 : 21;
-    const fontSize = sizeKey === '50x30' ? 14 : 16;
-    const itemsBottomLimit = footerY - (order.notes ? 30 : 8);
+    const lineH = isCompact ? 21 : 24;
+    const fontSize = isCompact ? 16 : 17;
+    const itemsBottomLimit = footerY - (order.notes && !isCompact ? 28 : 6);
 
     ctx.textAlign = 'left';
-    ctx.font = `800 ${fontSize}px Arial, sans-serif`;
+    ctx.font = `400 ${fontSize}px ${FONT_FAM}`;
 
     let drawnItems = 0;
     for (let i = 0; i < items.length; i++) {
       if (y + lineH > itemsBottomLimit) {
         const remaining = items.length - drawnItems;
         if (remaining > 0) {
-          ctx.font = '800 13px Arial, sans-serif';
-          ctx.fillText(`+ ${remaining} more item(s) — scan QR`, pad, y);
+          ctx.font = `600 13px ${FONT_FAM}`;
+          ctx.fillText(`+ ${remaining} more — scan QR`, pad, y);
         }
         break;
       }
@@ -253,35 +257,35 @@
       drawnItems++;
     }
 
-    // Optional Note right above footer
+    // Optional Note right above footer (if space permits)
     if (order.notes && y + 18 <= footerY - 4) {
-      const noteY = Math.min(footerY - 24, Math.max(y + 4, qrY + qrSize + 20));
-      if (noteY + 18 <= footerY) {
-        ctx.font = '700 13px Arial, sans-serif';
+      const noteY = Math.min(footerY - 22, Math.max(y + 4, qrY + qrSize + 20));
+      if (noteY + 16 <= footerY - 2) {
+        ctx.font = `400 13px ${FONT_FAM}`;
         const noteLines = wrapLines(ctx, `Note: ${order.notes}`, fullMaxW, 1);
         ctx.fillText(noteLines[0] || '', pad, noteY);
       }
     }
 
-    // 4. Footer Bar
+    // 4. Footer Bar (thin 1px divider, clean spacing)
     ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(pad, footerY);
-    ctx.lineTo(W - pad, footerY);
+    ctx.moveTo(pad, footerY + 0.5);
+    ctx.lineTo(W - pad, footerY + 0.5);
     ctx.stroke();
 
     ctx.fillStyle = '#000000';
     ctx.textBaseline = 'middle';
-    ctx.font = '800 12px Arial, sans-serif';
+    ctx.font = `600 12px ${FONT_FAM}`;
     ctx.textAlign = 'left';
-    ctx.fillText("BRUMBY'S PAKENHAM", pad, footerY + footerH / 2);
+    ctx.fillText("BRUMBY'S PAKENHAM", pad, footerY + footerH / 2 + 1);
 
     ctx.textAlign = 'right';
     const rightFoot = bagTotal > 1
       ? `BAG ${bagIndex} OF ${bagTotal}`
       : `${order.totalQty || 0} ITEMS${order.earlyApproved ? ' · SUP OK' : ''}`;
-    ctx.fillText(rightFoot, W - pad, footerY + footerH / 2);
+    ctx.fillText(rightFoot, W - pad, footerY + footerH / 2 + 1);
 
     return { width: W, height: H, qrUrl };
   }
@@ -327,7 +331,7 @@
 
       const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
 
-      const taskOpts = { totalPages: 1, density: 3, pageColor };
+      const taskOpts = { totalPages: 1, density: 2, pageColor };
       const printTask = client.abstraction
         ? client.abstraction.newPrintTask(taskName, taskOpts)
         : client.protocol.newPrintTask(taskName, taskOpts);
