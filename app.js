@@ -2001,16 +2001,20 @@
       desc.textContent = 'All orders and products are up to date.';
     }
 
-    // Print Date & Button Label
+    // Print Date & Button Label (if present)
     const printDateEl = document.getElementById('print-date-picker');
-    if (!printDateEl.value) printDateEl.value = state.selectedDate;
-
-    document.getElementById('print-mode-staff').classList.toggle('active', state.printMode === 'staff');
-    document.getElementById('print-mode-baker').classList.toggle('active', state.printMode === 'baker');
-
-    const modeLabel = state.printMode === 'staff' ? 'Staff View' : 'Baker View';
-    document.getElementById('btn-print-label').textContent =
-      `Print ${modeLabel} (${formatShortDate(printDateEl.value)})`;
+    if (printDateEl) {
+      if (!printDateEl.value) printDateEl.value = state.selectedDate;
+      const pmStaff = document.getElementById('print-mode-staff');
+      const pmBaker = document.getElementById('print-mode-baker');
+      const pLbl = document.getElementById('btn-print-label');
+      if (pmStaff) pmStaff.classList.toggle('active', state.printMode === 'staff');
+      if (pmBaker) pmBaker.classList.toggle('active', state.printMode === 'baker');
+      if (pLbl) {
+        const modeLabel = state.printMode === 'staff' ? 'Staff View' : 'Baker View';
+        pLbl.textContent = `Print ${modeLabel} (${formatShortDate(printDateEl.value)})`;
+      }
+    }
   }
 
   async function handleExportExcel() {
@@ -2201,7 +2205,8 @@
         markSynced();
         if (importedOrders.length > 0 && importedOrders[0].deliveryDate) {
           state.selectedDate = importedOrders[0].deliveryDate;
-          document.getElementById('print-date-picker').value = state.selectedDate;
+          const pEl = document.getElementById('print-date-picker');
+          if (pEl) pEl.value = state.selectedDate;
         }
         renderDbTab();
         showToast(`Imported ${importedOrders.length} orders from Excel!`);
@@ -2376,7 +2381,8 @@
       },
     ];
     state.selectedDate = targetDate;
-    document.getElementById('print-date-picker').value = targetDate;
+    const pEl = document.getElementById('print-date-picker');
+    if (pEl) pEl.value = targetDate;
     persistOrders(true);
     renderDbTab();
     showToast('Loaded 5 demo orders for Today!');
@@ -2392,7 +2398,8 @@
     document.getElementById('delivery-date').value = getTodayISO(0);
     document.getElementById('delivery-time').value = '09:00';
     document.getElementById('orders-date-picker').value = state.selectedDate;
-    document.getElementById('print-date-picker').value = state.selectedDate;
+    const printDateInit = document.getElementById('print-date-picker');
+    if (printDateInit) printDateInit.value = state.selectedDate;
 
     renderStaffDropdown();
     resetOrderRows();
@@ -2527,15 +2534,18 @@
       }
     });
 
-    document.getElementById('print-date-picker').addEventListener('change', renderDbTab);
+    const printDatePicker = document.getElementById('print-date-picker');
+    if (printDatePicker) printDatePicker.addEventListener('change', renderDbTab);
     document.querySelectorAll('[data-print-mode]').forEach(btn => {
       btn.addEventListener('click', () => {
         state.printMode = btn.dataset.printMode;
         renderDbTab();
       });
     });
-    document.getElementById('btn-print-sheet').addEventListener('click', handlePrintDailySheet);
-    document.getElementById('btn-batch-labels').addEventListener('click', () => handleBatchPrintLabels());
+    const btnPrintSheet = document.getElementById('btn-print-sheet');
+    if (btnPrintSheet) btnPrintSheet.addEventListener('click', handlePrintDailySheet);
+    const btnBatchDb = document.getElementById('btn-batch-labels');
+    if (btnBatchDb) btnBatchDb.addEventListener('click', () => handleBatchPrintLabels());
     document.getElementById('btn-orders-batch-labels').addEventListener('click', () => handleBatchPrintLabels(state.selectedDate));
 
     // Handle QR Code deep-link (?order=ORD-xxxx) on startup
