@@ -851,7 +851,7 @@
         <strong>${escapeHtml(order.customerName)}</strong> · ${escapeHtml(formatTime12h(order.deliveryTime))} (${escapeHtml(formatShortDate(order.deliveryDate))}) · ${order.totalQty} items · <strong>${order.paid ? 'PAID' : 'NOT PAID'}</strong>
       </div>
       <div class="modal-btn-stack">
-        <button type="button" class="btn-primary" id="saved-print-label">Print Niimbot Label (50×50 mm)</button>
+        <button type="button" class="btn-primary" id="saved-print-label">Print Niimbot Label (50×30 mm)</button>
         <button type="button" class="btn-outline" data-close-modal>Skip — Take Next Order</button>
       </div>
     `);
@@ -974,7 +974,7 @@
     const inlineBatchTxt = document.getElementById('btn-orders-batch-text');
     if (inlineBatchBtn && inlineBatchTxt) {
       inlineBatchBtn.disabled = allForDate.length === 0;
-      inlineBatchTxt.textContent = `Print All Labels (${allForDate.length}) — 50×50`;
+      inlineBatchTxt.textContent = `Print All Labels (${allForDate.length}) — 50×30`;
     }
 
     if (state.ordersMode === 'staff') {
@@ -1472,7 +1472,7 @@
     const order = state.orders.find(o => o.orderNo === orderNo);
     if (!order || !window.NiimbotLabel) return;
 
-    let selectedSize = '50x50';
+    let selectedSize = '50x30';
     let copies = 1;
 
     const sheet = openModal(`
@@ -1493,8 +1493,8 @@
         <div class="field">
           <label>Sticker Size</label>
           <div class="filter-pills" id="label-size-pills">
-            <button type="button" class="pill-btn active" data-lsize="50x50">50×50</button>
-            <button type="button" class="pill-btn" data-lsize="50x30">50×30</button>
+            <button type="button" class="pill-btn active" data-lsize="50x30">50×30</button>
+            <button type="button" class="pill-btn" data-lsize="50x50">50×50</button>
             <button type="button" class="pill-btn" data-lsize="50x80">50×80</button>
           </div>
         </div>
@@ -1597,7 +1597,7 @@
         <button type="button" class="modal-close" data-close-modal>×</button>
       </div>
       <div style="font-size:13px;color:var(--text-muted);">
-        Print <strong>${dayOrders.length}</strong> Niimbot B1 labels (<strong>50×50 mm</strong>) for <strong>${escapeHtml(formatDisplayDate(targetDate))}</strong> in chronological order.
+        Print <strong>${dayOrders.length}</strong> Niimbot B1 labels (<strong>50×30 mm</strong>) for <strong>${escapeHtml(formatDisplayDate(targetDate))}</strong> in chronological order.
       </div>
       <div id="batch-label-status" class="label-status-msg"></div>
       <div class="modal-btn-stack">
@@ -1616,7 +1616,7 @@
         for (let i = 0; i < dayOrders.length; i++) {
           const o = dayOrders[i];
           statusEl.textContent = `Printing ${i + 1}/${dayOrders.length}: ${o.orderNo} (${o.customerName})...`;
-          await window.NiimbotLabel.printOrderToNiimbotB1(o, { size: '50x50', copies: 1 });
+          await window.NiimbotLabel.printOrderToNiimbotB1(o, { size: '50x30', copies: 1 });
         }
         statusEl.textContent = `Done! Printed all ${dayOrders.length} labels.`;
         showToast(`Printed ${dayOrders.length} labels!`);

@@ -112,7 +112,7 @@
   }
 
   function renderOrderLabelCanvas(canvas, order, opts = {}) {
-    const sizeKey = opts.size && LABEL_SIZES[opts.size] ? opts.size : '50x50';
+    const sizeKey = opts.size && LABEL_SIZES[opts.size] ? opts.size : '50x30';
     const dim = LABEL_SIZES[sizeKey];
     const bagIndex = opts.bagIndex || 1;
     const bagTotal = opts.bagTotal || 1;
@@ -310,7 +310,7 @@
 
   async function printOrderToNiimbotB1(order, opts = {}, onStatus = null) {
     const copies = Math.max(1, Math.min(5, Number(opts.copies) || 1));
-    const sizeKey = opts.size || '50x50';
+    const sizeKey = opts.size || '50x30';
     const client = await ensureBluetoothConnected(onStatus);
 
     const taskName = (typeof client.getPrintTaskType === 'function' && client.getPrintTaskType()) || 'B1';
@@ -345,7 +345,7 @@
     if (onStatus) onStatus(`Printed ${copies} label(s) on Niimbot B1!`);
   }
 
-  async function shareOrDownloadLabelPng(canvas, orderNo, sizeKey = '50x50') {
+  async function shareOrDownloadLabelPng(canvas, orderNo, sizeKey = '50x30') {
     const fileName = `Label_${orderNo || 'Order'}_${sizeKey}.png`;
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw new Error('Could not generate PNG image.');
