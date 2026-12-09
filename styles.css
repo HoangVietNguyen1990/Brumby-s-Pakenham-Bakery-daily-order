@@ -1256,6 +1256,64 @@ textarea {
   background: var(--danger-soft);
 }
 
+/* Single-button Payment Status Cycle Toggle + % Suffix Input */
+.pay-cycle-btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--radius-input);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pay-cycle-btn.unset {
+  background: var(--surface-cream);
+  color: var(--text-muted);
+  border: 1.5px dashed var(--border-subtle);
+}
+
+.pay-cycle-btn.paid {
+  background: var(--brand-green);
+  color: #FFFFFF;
+  border: 1.5px solid var(--brand-green);
+}
+
+.pay-cycle-btn.unpaid {
+  background: var(--danger);
+  color: #FFFFFF;
+  border: 1.5px solid var(--danger);
+}
+
+.pay-cycle-btn.invalid {
+  border: 1.5px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.input-suffix-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-suffix-wrap input {
+  padding-right: 32px;
+}
+
+.input-suffix {
+  position: absolute;
+  right: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
 .pay-btn {
   border: none;
   border-radius: 7px;

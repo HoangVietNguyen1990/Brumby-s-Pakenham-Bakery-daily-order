@@ -709,17 +709,18 @@
     const takenByEl = document.getElementById('taken-by');
     const takenByCustomEl = document.getElementById('taken-by-custom');
     const discountEl = document.getElementById('order-discount');
-    const payToggleEl = document.getElementById('new-pay-toggle');
+    const payCycleEl = document.getElementById('btn-pay-status');
     const notesEl = document.getElementById('order-notes');
 
-    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl, payToggleEl].forEach(el => {
+    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl, payCycleEl].forEach(el => {
       if (el) el.classList.remove('invalid');
     });
 
     const isOtherStaff = takenByEl.value === '__other__';
     const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
     const orderTotal = 0;
-    const discount = discountEl ? discountEl.value.trim() : '';
+    const rawDisc = discountEl ? parseFloat(discountEl.value) : NaN;
+    const discount = Number.isFinite(rawDisc) && rawDisc > 0 ? `${Math.min(100, Math.round(rawDisc))}%` : '';
 
     const missing = [];
     if (!custNameEl.value.trim()) { custNameEl.classList.add('invalid'); missing.push('Customer Name'); }
@@ -731,7 +732,7 @@
       missing.push('Order Taken By');
     }
     if (state.newOrderPaid === null) {
-      if (payToggleEl) payToggleEl.classList.add('invalid');
+      if (payCycleEl) payCycleEl.classList.add('invalid');
       missing.push('Payment Status');
     }
 
@@ -873,12 +874,19 @@
 
   function setNewOrderPaidUI(isPaid) {
     state.newOrderPaid = isPaid === null || isPaid === undefined ? null : !!isPaid;
-    const toggle = document.getElementById('new-pay-toggle');
-    if (toggle && state.newOrderPaid !== null) toggle.classList.remove('invalid');
-    document.querySelectorAll('#new-pay-toggle .pay-btn').forEach(btn => {
-      const btnVal = btn.dataset.paid === 'true';
-      btn.classList.toggle('active', state.newOrderPaid !== null && btnVal === state.newOrderPaid);
-    });
+    const btn = document.getElementById('btn-pay-status');
+    if (!btn) return;
+    btn.classList.remove('unset', 'paid', 'unpaid', 'invalid');
+    if (state.newOrderPaid === null) {
+      btn.classList.add('unset');
+      btn.textContent = 'Tap: Paid / Not Paid';
+    } else if (state.newOrderPaid) {
+      btn.classList.add('paid');
+      btn.textContent = '✓ Paid';
+    } else {
+      btn.classList.add('unpaid');
+      btn.textContent = 'Not Paid';
+    }
   }
 
   // Enforces Store Rules:
@@ -2426,16 +2434,13 @@
     });
 
     // Tab 1: New Order events
-    document.querySelectorAll('#new-pay-toggle .pay-btn').forEach(btn => {
-      btn.addEventListener('click', () => setNewOrderPaidUI(btn.dataset.paid === 'true'));
-    });
-
-    document.querySelectorAll('#discount-chips [data-disc]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const el = document.getElementById('order-discount');
-        if (el) el.value = btn.dataset.disc;
+    const payCycleBtn = document.getElementById('btn-pay-status');
+    if (payCycleBtn) {
+      payCycleBtn.addEventListener('click', () => {
+        // 1st tap -> Paid, 2nd tap -> Not Paid, then cycles Paid <-> Not Paid
+        setNewOrderPaidUI(state.newOrderPaid === true ? false : true);
       });
-    });
+    }
 
     document.getElementById('modal-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'modal-backdrop') closeModal();

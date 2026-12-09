@@ -69,23 +69,19 @@
               <input id="taken-by-custom" type="text" class="hidden" placeholder="Enter staff name..." autocomplete="off" />
             </div>
 
-            <div class="field">
-              <label>Payment Status <span class="req">*</span></label>
-              <div class="pay-toggle" id="new-pay-toggle">
-                <button type="button" class="pay-btn unpaid" data-paid="false">Not Paid</button>
-                <button type="button" class="pay-btn paid" data-paid="true">Paid</button>
+            <div class="field-grid-2">
+              <div class="field">
+                <label>Payment Status <span class="req">*</span></label>
+                <button type="button" id="btn-pay-status" class="pay-cycle-btn unset">
+                  Tap: Paid / Not Paid
+                </button>
               </div>
-            </div>
-
-            <div class="field">
-              <label for="order-discount">Discount (Optional)</label>
-              <input id="order-discount" type="text" placeholder="e.g. 10%, $5 off, Wholesale..." autocomplete="off" />
-              <div class="staff-chips" id="discount-chips">
-                <button type="button" class="staff-chip" data-disc="10%">10%</button>
-                <button type="button" class="staff-chip" data-disc="15%">15%</button>
-                <button type="button" class="staff-chip" data-disc="20%">20%</button>
-                <button type="button" class="staff-chip" data-disc="Staff">Staff</button>
-                <button type="button" class="staff-chip" data-disc="Wholesale">Wholesale</button>
+              <div class="field">
+                <label for="order-discount">Discount (%)</label>
+                <div class="input-suffix-wrap">
+                  <input id="order-discount" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="0" />
+                  <span class="input-suffix">%</span>
+                </div>
               </div>
             </div>
 
