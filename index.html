@@ -84,6 +84,18 @@
             </div>
 
             <div class="field">
+              <label for="order-discount">Discount (Optional)</label>
+              <input id="order-discount" type="text" placeholder="e.g. 10%, $5 off, Wholesale..." autocomplete="off" />
+              <div class="staff-chips" id="discount-chips">
+                <button type="button" class="staff-chip" data-disc="10%">10%</button>
+                <button type="button" class="staff-chip" data-disc="15%">15%</button>
+                <button type="button" class="staff-chip" data-disc="20%">20%</button>
+                <button type="button" class="staff-chip" data-disc="Staff">Staff</button>
+                <button type="button" class="staff-chip" data-disc="Wholesale">Wholesale</button>
+              </div>
+            </div>
+
+            <div class="field">
               <label for="order-notes">Notes (Optional)</label>
               <textarea id="order-notes" rows="2" placeholder="e.g. Thick sliced loaves, warm pies in separate bags..."></textarea>
             </div>

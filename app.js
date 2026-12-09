@@ -709,6 +709,7 @@
     const takenByEl = document.getElementById('taken-by');
     const takenByCustomEl = document.getElementById('taken-by-custom');
     const orderTotalEl = document.getElementById('order-total');
+    const discountEl = document.getElementById('order-discount');
     const notesEl = document.getElementById('order-notes');
 
     [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl].forEach(el => el.classList.remove('invalid'));
@@ -716,6 +717,7 @@
     const isOtherStaff = takenByEl.value === '__other__';
     const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
     const orderTotal = Math.max(0, parseFloat(orderTotalEl.value) || 0);
+    const discount = discountEl ? discountEl.value.trim() : '';
 
     const missing = [];
     if (!custNameEl.value.trim()) { custNameEl.classList.add('invalid'); missing.push('Customer Name'); }
@@ -791,6 +793,7 @@
       takenBy: resolvedStaff,
       isOtherStaff,
       orderTotal,
+      discount,
       paid: state.newOrderPaid,
       earlyApproved: false,
       notes: notesEl.value.trim(),
@@ -809,6 +812,7 @@
         phone: approvedDraft.phone,
         takenBy: approvedDraft.takenBy,
         orderTotal: approvedDraft.orderTotal,
+        discount: approvedDraft.discount || '',
         paid: approvedDraft.paid,
         earlyApproved: approvedDraft.earlyApproved,
         inPicking: false,
@@ -829,6 +833,7 @@
       custNameEl.value = '';
       phoneEl.value = '';
       orderTotalEl.value = '';
+      if (discountEl) discountEl.value = '';
       notesEl.value = '';
       setNewOrderPaidUI(false);
       resetOrderRows();
@@ -1045,6 +1050,7 @@
         const payClass = o.paid ? 'paid' : 'unpaid';
         const payLabel = o.paid ? 'Paid' : 'Not Paid';
         const priceStr = formatMoney(o.orderTotal);
+        const discStr = o.discount ? ` · Disc: ${o.discount}` : '';
         const cleanTel = String(o.phone || '').replace(/[^+\d]/g, '');
 
         let itemsSection = '';
@@ -1079,7 +1085,7 @@
                 <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
                 <span class="readiness-pill ${ready ? 'green' : 'orange'}">${escapeHtml(readinessLabel)}</span>
               </div>
-              <span class="pay-badge ${payClass}">${payLabel}${priceStr ? ' · ' + priceStr : ''}</span>
+              <span class="pay-badge ${payClass}">${payLabel}${priceStr ? ' · ' + priceStr : ''}${escapeHtml(discStr)}</span>
             </div>
             <div class="order-meta-row">
               <span class="order-cust-name">${escapeHtml(o.customerName)}</span>
@@ -1207,6 +1213,7 @@
             <span class="order-id-badge">${escapeHtml(order.orderNo)}</span>
             <span class="readiness-pill ${ready ? 'green' : 'orange'}">${ready ? '✓ Ready' : `${counts.picked}/${counts.total} Picked`}</span>
             ${priceStr ? `<span class="price-badge">${priceStr}</span>` : ''}
+            ${order.discount ? `<span class="price-badge">Disc: ${escapeHtml(order.discount)}</span>` : ''}
           </div>
           <h2 class="modal-title" style="margin-top:4px;">${escapeHtml(order.customerName)}</h2>
         </div>
@@ -1331,6 +1338,11 @@
       </div>
 
       <div class="field">
+        <label>Discount (Optional)</label>
+        <input id="edit-discount" type="text" value="${escapeHtml(order.discount || '')}" placeholder="e.g. 10%, $5 off, Wholesale..." />
+      </div>
+
+      <div class="field">
         <label>Order Taken By *</label>
         <select id="edit-taken-by">
           ${staffOptionsHtml}
@@ -1405,6 +1417,7 @@
       const newDate = sheet.querySelector('#edit-date').value;
       const newTime = sheet.querySelector('#edit-time').value;
       const newTotal = Math.max(0, parseFloat(sheet.querySelector('#edit-total').value) || 0);
+      const newDiscount = sheet.querySelector('#edit-discount').value.trim();
       const newStaff = editStaffSel.value === '__other__' ? editStaffCust.value.trim() : editStaffSel.value;
       const newNotes = sheet.querySelector('#edit-notes').value.trim();
 
@@ -1452,6 +1465,7 @@
       order.deliveryDate = newDate;
       order.deliveryTime = newTime;
       order.orderTotal = newTotal;
+      order.discount = newDiscount;
       order.paid = editPaid;
       order.takenBy = newStaff;
       order.notes = newNotes;
@@ -2034,6 +2048,7 @@
       Phone: String(o.phone || ''),
       Taken_By: o.takenBy,
       Order_Total: Number(o.orderTotal) || 0,
+      Discount: o.discount || '',
       Payment_Status: o.paid ? 'Paid' : 'Not Paid',
       Picking_Status: isOrderReady(o) ? 'Ready' : (isOrderInPicking(o) ? 'Picking' : 'Pending'),
       Early_Approved: o.earlyApproved ? 'Yes' : 'No',
@@ -2042,11 +2057,11 @@
       Created_At: o.createdAt || '',
     }));
     const wsOrders = XLSX.utils.json_to_sheet(ordersRows, {
-      header: ['Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone', 'Taken_By', 'Order_Total', 'Payment_Status', 'Picking_Status', 'Early_Approved', 'Notes', 'Total_Qty', 'Created_At'],
+      header: ['Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone', 'Taken_By', 'Order_Total', 'Discount', 'Payment_Status', 'Picking_Status', 'Early_Approved', 'Notes', 'Total_Qty', 'Created_At'],
     });
     wsOrders['!cols'] = [
       { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 22 },
-      { wch: 16 }, { wch: 14 }, { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 10 }, { wch: 18 },
+      { wch: 16 }, { wch: 14 }, { wch: 11 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 10 }, { wch: 18 },
     ];
     XLSX.utils.book_append_sheet(wb, wsOrders, 'Orders');
 
@@ -2173,6 +2188,7 @@
               phone: String(r.Phone || '').trim(),
               takenBy: String(r.Taken_By || '').trim(),
               orderTotal: Number(r.Order_Total) || 0,
+              discount: String(r.Discount || '').trim(),
               paid: String(r.Payment_Status || '').toLowerCase() === 'paid',
               earlyApproved: String(r.Early_Approved || '').toLowerCase() === 'yes',
               inPicking: pickSt === 'picking',
@@ -2420,6 +2436,13 @@
       btn.addEventListener('click', () => setNewOrderPaidUI(btn.dataset.paid === 'true'));
     });
 
+    document.querySelectorAll('#discount-chips [data-disc]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const el = document.getElementById('order-discount');
+        if (el) el.value = btn.dataset.disc;
+      });
+    });
+
     document.getElementById('modal-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'modal-backdrop') closeModal();
     });
@@ -2443,6 +2466,8 @@
       document.getElementById('cust-name').value = '';
       document.getElementById('cust-phone').value = '';
       document.getElementById('order-total').value = '';
+      const discReset = document.getElementById('order-discount');
+      if (discReset) discReset.value = '';
       document.getElementById('order-notes').value = '';
       setNewOrderPaidUI(false);
       document.getElementById('form-error').classList.add('hidden');

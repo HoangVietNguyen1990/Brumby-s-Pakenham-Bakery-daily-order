@@ -289,7 +289,7 @@
     ctx.textAlign = 'right';
     const rightFoot = bagTotal > 1
       ? `BAG ${bagIndex} OF ${bagTotal}`
-      : `${order.totalQty || 0} ITEMS${order.earlyApproved ? ' · SUP OK' : ''}`;
+      : `${order.totalQty || 0} ITEMS${order.discount ? ' · DISC ' + order.discount : ''}${order.earlyApproved ? ' · SUP OK' : ''}`;
     ctx.fillText(rightFoot, W - pad, footerY + footerH / 2 + 1);
 
     return { width: W, height: H, qrUrl };
