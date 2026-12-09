@@ -17,6 +17,9 @@
 
 ## Changelog
 
+### 2026-12-09
+- **Niimbot B1 Label Printing & QR Deep-Link**: Thêm module `niimbot-label.js` vẽ tem nhiệt 203 DPI chuẩn **50×50 mm** (hỗ trợ cả 50×30mm & 50×80mm, chọn số bản `BAG 1 OF 2`), tích hợp in trực tiếp qua **Web Bluetooth (`@mmote/niimbluelib`)**, xuất/chia sẻ ảnh PNG cho app NIIMBOT trên iPhone, in hàng loạt theo ngày (**Batch Print Labels**), và quét **QR Code (`?order=ORD-xxxx`)** tự động mở thẳng Popup Picking của đúng đơn hàng.
+
 ### 2026-12-07
 - **Payment & Store Rules**: Thêm chọn trạng thái **Paid / Not Paid** và **Order Value (\$)**; chặn lưu nếu đơn **> \$30** chưa Paid, và hiện hộp thoại Yes/No xác nhận duyệt của **Supervisor / Team Leader** + chịu trách nhiệm cho đơn trước **8:30 AM**.
 - **3-Step Picking Workflow & Edit Order**: Thêm 3 sub-tab dạng mũi tên nối liền (**All Orders** ➔ **Picking** ➔ **Ready**) với trạng thái màu **Cam** (chưa pick đủ) → **Xanh lá** (đã pick xong), danh sách Picking chỉ hiện món còn thiếu để dễ nhìn, popup chi tiết đơn để tick từng món & đổi Paid/Not Paid, và nút **Edit** chỉnh sửa trực tiếp mọi đơn hàng.

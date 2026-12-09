@@ -835,6 +835,29 @@
       updateHeaderAndBadges();
 
       showToast(`Saved ${orderNo} (${totalQty} items)`);
+      openOrderSavedPrompt(orderNo);
+    });
+  }
+
+  function openOrderSavedPrompt(orderNo) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order) return;
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Order ${escapeHtml(orderNo)} Saved!</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+      <div style="font-size:13px;color:var(--text-muted);line-height:1.45;">
+        <strong>${escapeHtml(order.customerName)}</strong> · ${escapeHtml(formatTime12h(order.deliveryTime))} (${escapeHtml(formatShortDate(order.deliveryDate))}) · ${order.totalQty} items · <strong>${order.paid ? 'PAID' : 'NOT PAID'}</strong>
+      </div>
+      <div class="modal-btn-stack">
+        <button type="button" class="btn-primary" id="saved-print-label">Print Niimbot Label (50×50 mm)</button>
+        <button type="button" class="btn-outline" data-close-modal>Skip — Take Next Order</button>
+      </div>
+    `);
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    sheet.querySelector('#saved-print-label').addEventListener('click', () => {
+      openLabelPrintModal(orderNo);
     });
   }
 
@@ -1057,7 +1080,10 @@
             ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
             <div class="order-card-actions">
               <span class="order-staff-name">By ${escapeHtml(o.takenBy)}${o.earlyApproved ? ' · Sup. OK' : ''}</span>
-              <button type="button" class="btn-card-edit" data-edit-order="${escapeHtml(o.orderNo)}">Edit</button>
+              <div class="card-btn-group">
+                <button type="button" class="btn-card-label" data-label-order="${escapeHtml(o.orderNo)}">Label</button>
+                <button type="button" class="btn-card-edit" data-edit-order="${escapeHtml(o.orderNo)}">Edit</button>
+              </div>
             </div>
           </article>
         `;
@@ -1082,7 +1108,14 @@
       });
     });
 
-    // Edit button on every order card
+    // Edit & Label buttons on every order card
+    container.querySelectorAll('[data-label-order]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openLabelPrintModal(btn.dataset.labelOrder);
+      });
+    });
+
     container.querySelectorAll('[data-edit-order]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1192,13 +1225,18 @@
       </div>
 
       <div class="modal-btn-row">
+        <button type="button" class="btn-outline" id="popup-btn-label">Print Label</button>
         <button type="button" class="btn-outline" id="popup-btn-edit">Edit Order</button>
-        <button type="button" class="btn-primary" data-close-modal>Done</button>
       </div>
+      <button type="button" class="btn-primary" data-close-modal>Done</button>
       <button type="button" class="btn-ghost-link" style="color:var(--danger);padding:4px;" id="popup-btn-delete">Delete Order</button>
     `);
 
     sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    sheet.querySelector('#popup-btn-label').addEventListener('click', () => {
+      openLabelPrintModal(orderNo);
+    });
 
     sheet.querySelectorAll('[data-pop-paid]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1416,6 +1454,206 @@
       renderOrdersTab();
       showToast(`Updated ${order.orderNo}`);
     });
+  }
+
+  // =========================================================
+  // NIIMBOT B1 LABEL PRINT MODAL & QR DEEP-LINK HANDLER
+  // =========================================================
+  function openLabelPrintModal(orderNo) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order || !window.NiimbotLabel) return;
+
+    let selectedSize = '50x50';
+    let copies = 1;
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Print Label — ${escapeHtml(order.orderNo)}</h2>
+          <div style="font-size:11px;color:var(--text-muted);">Niimbot B1 (203 DPI · QR Scan to Pick)</div>
+        </div>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+
+      <div class="label-preview-stage">
+        <canvas id="niimbot-preview-canvas" class="label-preview-canvas"></canvas>
+        <div id="niimbot-bt-status" class="label-status-msg"></div>
+      </div>
+
+      <div class="field-grid-2">
+        <div class="field">
+          <label>Sticker Size</label>
+          <div class="filter-pills" id="label-size-pills">
+            <button type="button" class="pill-btn active" data-lsize="50x50">50×50</button>
+            <button type="button" class="pill-btn" data-lsize="50x30">50×30</button>
+            <button type="button" class="pill-btn" data-lsize="50x80">50×80</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Copies (Bags)</label>
+          <div class="filter-pills" id="label-copies-pills">
+            <button type="button" class="pill-btn active" data-lcopies="1">1</button>
+            <button type="button" class="pill-btn" data-lcopies="2">2</button>
+            <button type="button" class="pill-btn" data-lcopies="3">3</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-btn-stack">
+        <button type="button" class="btn-primary" id="btn-niimbot-bt-print">
+          Print via Bluetooth (Niimbot B1)
+        </button>
+        <button type="button" class="btn-amber" id="btn-niimbot-share-png">
+          Save / Share Label PNG (NIIMBOT App)
+        </button>
+      </div>
+    `);
+
+    const canvas = sheet.querySelector('#niimbot-preview-canvas');
+    const statusEl = sheet.querySelector('#niimbot-bt-status');
+
+    function redrawPreview() {
+      window.NiimbotLabel.renderOrderLabelCanvas(canvas, order, {
+        size: selectedSize,
+        bagIndex: 1,
+        bagTotal: copies,
+      });
+    }
+
+    redrawPreview();
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    sheet.querySelectorAll('[data-lsize]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedSize = btn.dataset.lsize;
+        sheet.querySelectorAll('[data-lsize]').forEach(b => b.classList.toggle('active', b === btn));
+        redrawPreview();
+      });
+    });
+
+    sheet.querySelectorAll('[data-lcopies]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        copies = parseInt(btn.dataset.lcopies, 10) || 1;
+        sheet.querySelectorAll('[data-lcopies]').forEach(b => b.classList.toggle('active', b === btn));
+        redrawPreview();
+      });
+    });
+
+    sheet.querySelector('#btn-niimbot-bt-print').addEventListener('click', async () => {
+      const btn = sheet.querySelector('#btn-niimbot-bt-print');
+      btn.disabled = true;
+      statusEl.classList.remove('error');
+      statusEl.textContent = 'Connecting to Niimbot B1...';
+      try {
+        await window.NiimbotLabel.printOrderToNiimbotB1(
+          order,
+          { size: selectedSize, copies },
+          (msg) => { statusEl.textContent = msg; }
+        );
+        showToast(`Printed ${order.orderNo} (${copies} label${copies > 1 ? 's' : ''})`);
+      } catch (err) {
+        statusEl.classList.add('error');
+        statusEl.textContent = err && err.message ? err.message : 'Bluetooth print failed.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    sheet.querySelector('#btn-niimbot-share-png').addEventListener('click', async () => {
+      try {
+        const res = await window.NiimbotLabel.shareOrDownloadLabelPng(canvas, order.orderNo, selectedSize);
+        if (res === 'shared') showToast(`Shared ${order.orderNo} label image`);
+        else if (res === 'downloaded') showToast(`Saved Label_${order.orderNo}_${selectedSize}.png`);
+      } catch (err) {
+        statusEl.classList.add('error');
+        statusEl.textContent = err && err.message ? err.message : 'Could not export PNG.';
+      }
+    });
+  }
+
+  async function handleBatchPrintLabels() {
+    const targetDate = document.getElementById('print-date-picker').value || state.selectedDate;
+    const dayOrders = getFilteredOrdersForDate(targetDate);
+    if (dayOrders.length === 0) {
+      showToast(`No orders on ${formatDisplayDate(targetDate)} to print labels.`);
+      return;
+    }
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Batch Print Labels (${dayOrders.length})</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+      <div style="font-size:13px;color:var(--text-muted);">
+        Print <strong>${dayOrders.length}</strong> Niimbot B1 labels (<strong>50×50 mm</strong>) for <strong>${escapeHtml(formatDisplayDate(targetDate))}</strong> in chronological order.
+      </div>
+      <div id="batch-label-status" class="label-status-msg"></div>
+      <div class="modal-btn-stack">
+        <button type="button" class="btn-primary" id="btn-run-batch-bt">Print All ${dayOrders.length} Labels via Bluetooth</button>
+        <button type="button" class="btn-outline" data-close-modal>Cancel</button>
+      </div>
+    `);
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    const statusEl = sheet.querySelector('#batch-label-status');
+    sheet.querySelector('#btn-run-batch-bt').addEventListener('click', async () => {
+      const btn = sheet.querySelector('#btn-run-batch-bt');
+      btn.disabled = true;
+      statusEl.classList.remove('error');
+      try {
+        for (let i = 0; i < dayOrders.length; i++) {
+          const o = dayOrders[i];
+          statusEl.textContent = `Printing ${i + 1}/${dayOrders.length}: ${o.orderNo} (${o.customerName})...`;
+          await window.NiimbotLabel.printOrderToNiimbotB1(o, { size: '50x50', copies: 1 });
+        }
+        statusEl.textContent = `Done! Printed all ${dayOrders.length} labels.`;
+        showToast(`Printed ${dayOrders.length} labels!`);
+      } catch (err) {
+        statusEl.classList.add('error');
+        statusEl.textContent = err && err.message ? err.message : 'Batch Bluetooth print failed.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  function handleUrlOrderDeepLink() {
+    const params = new URLSearchParams(window.location.search);
+    const targetOrderNo = (params.get('order') || '').trim();
+    if (!targetOrderNo) return;
+
+    const found = state.orders.find(
+      o => String(o.orderNo || '').toLowerCase() === targetOrderNo.toLowerCase()
+    );
+
+    if (found) {
+      state.selectedDate = found.deliveryDate || state.selectedDate;
+      state.ordersMode = 'staff';
+      if (!isOrderReady(found)) {
+        found.inPicking = true;
+        persistOrders(false);
+        state.staffSubTab = 'picking';
+      } else {
+        state.staffSubTab = 'ready';
+      }
+      switchTab('orders');
+      openOrderPopup(found.orderNo);
+    } else {
+      switchTab('db');
+      const sheet = openModal(`
+        <div class="modal-header">
+          <h2 class="modal-title">Order ${escapeHtml(targetOrderNo)} Not Found</h2>
+          <button type="button" class="modal-close" data-close-modal>×</button>
+        </div>
+        <div class="rule-alert-box warn">
+          Scanned QR for <strong>${escapeHtml(targetOrderNo)}</strong>, but this order is not stored on this phone yet.<br/><br/>
+          Please tap <strong>Import Existing Excel Database (.xlsx)</strong> in the Excel DB tab to load the latest orders.
+        </div>
+        <button type="button" class="btn-primary" data-close-modal>OK</button>
+      `);
+      sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    }
   }
 
   function computeBakerSummary(orders) {
@@ -2286,6 +2524,10 @@
       });
     });
     document.getElementById('btn-print-sheet').addEventListener('click', handlePrintDailySheet);
+    document.getElementById('btn-batch-labels').addEventListener('click', handleBatchPrintLabels);
+
+    // Handle QR Code deep-link (?order=ORD-xxxx) on startup
+    handleUrlOrderDeepLink();
   }
 
   document.addEventListener('DOMContentLoaded', init);
