@@ -13,6 +13,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
+    "name": "Fruit Loaf",
+    "category": "Bread"
+  },
+  {
     "name": "High Fibre Low GI Loaf",
     "category": "Bread"
   },
@@ -26,6 +30,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Mega Protein Loaf",
+    "category": "Bread"
+  },
+  {
+    "name": "Mega-Grain Loaf",
     "category": "Bread"
   },
   {
@@ -297,7 +305,19 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Mini"
   },
   {
+    "name": "Plastic Bag",
+    "category": "Other"
+  },
+  {
+    "name": "Sauce Portion",
+    "category": "Other"
+  },
+  {
     "name": "Bigger Than Texas Round Roll",
+    "category": "Rolls"
+  },
+  {
+    "name": "Hamburger Roll",
     "category": "Rolls"
   },
   {
@@ -409,6 +429,18 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
+    "name": "Pizza Roll Aussie",
+    "category": "Savoury"
+  },
+  {
+    "name": "Pizza Roll Meat Lovers",
+    "category": "Savoury"
+  },
+  {
+    "name": "Pizza Roll Supremo",
+    "category": "Savoury"
+  },
+  {
     "name": "Roast Pumpkin, Spinach, Feta & Caramelised Onion Mighty Mini Pizza",
     "category": "Savoury"
   },
@@ -485,6 +517,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
+    "name": "Apple Scroll",
+    "category": "Sweet"
+  },
+  {
     "name": "Apple Tea Ring",
     "category": "Sweet"
   },
@@ -513,6 +549,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
+    "name": "Boston Bun",
+    "category": "Sweet"
+  },
+  {
     "name": "Caramel Slice",
     "category": "Sweet"
   },
@@ -521,11 +561,31 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
+    "name": "Chocolate Danish",
+    "category": "Sweet"
+  },
+  {
+    "name": "Cinnamon Log",
+    "category": "Sweet"
+  },
+  {
+    "name": "Cinnamon Scroll",
+    "category": "Sweet"
+  },
+  {
+    "name": "Coffee Scroll",
+    "category": "Sweet"
+  },
+  {
     "name": "Cookies",
     "category": "Sweet"
   },
   {
     "name": "Cupcake Iced",
+    "category": "Sweet"
+  },
+  {
+    "name": "Custard Scroll",
     "category": "Sweet"
   },
   {
@@ -545,6 +605,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
+    "name": "Iced Donut",
+    "category": "Sweet"
+  },
+  {
     "name": "Jam Ball Donut",
     "category": "Sweet"
   },
@@ -554,6 +618,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Long John Donut",
+    "category": "Sweet"
+  },
+  {
+    "name": "Monster Pipeline Cookie",
     "category": "Sweet"
   },
   {

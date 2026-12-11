@@ -13,7 +13,7 @@
     UNSAVED: 'brumbys_unsaved_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-sizes-v2';
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v3-167';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
@@ -22,7 +22,7 @@
   const DRINK_BOTTLE_SIZES = ['390ml', '600ml'];
   const CAKE_MINI_SIZES = ['Regular', 'Mini'];
   const MULTI_SIZE_DRINKS = new Set(['coke', 'coke zero', 'fanta', 'fanta raspberry', 'sprite lemon']);
-  const MULTI_SIZE_CAKES = new Set(['beesting bun', 'cupcake iced']);
+  const MULTI_SIZE_CAKES = new Set(['beesting bun', 'cupcake iced', 'cinnamon scroll']);
   const ROLL_UNITS = ['Each', '6-Pack'];
   const ITEM_UNITS = ['Each', '4-Pack', '6-Pack', 'Dozen', 'Pack'];
 
