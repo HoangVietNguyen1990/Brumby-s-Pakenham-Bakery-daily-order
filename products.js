@@ -621,6 +621,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
+    "name": "Mini Cinnamon Scroll",
+    "category": "Sweet"
+  },
+  {
     "name": "Monster Pipeline Cookie",
     "category": "Sweet"
   },
