@@ -8,9 +8,12 @@
   const STORAGE_KEYS = {
     ORDERS: 'brumbys_orders_v1',
     PRODUCTS: 'brumbys_products_v1',
+    CATALOG_VER: 'brumbys_catalog_ver_v1',
     STAFF: 'brumbys_staff_v1',
     UNSAVED: 'brumbys_unsaved_v1',
   };
+
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-168';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
@@ -220,13 +223,34 @@
     }
 
     try {
+      const defaults = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
+        ? window.DEFAULT_BRUMBYS_PRODUCTS.map(p => ({ ...p }))
+        : [];
       const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
+      const savedVer = localStorage.getItem(STORAGE_KEYS.CATALOG_VER);
       if (savedProducts) {
         state.products = JSON.parse(savedProducts);
+        // Auto-merge newly added store catalog items once per catalog version
+        if (savedVer !== CURRENT_CATALOG_VERSION && defaults.length > 0) {
+          const seen = new Set(state.products.map(p => String(p.name || '').trim().toLowerCase()));
+          let merged = 0;
+          for (const d of defaults) {
+            const k = String(d.name || '').trim().toLowerCase();
+            if (k && !seen.has(k)) {
+              seen.add(k);
+              state.products.push(d);
+              merged++;
+            }
+          }
+          if (merged > 0) {
+            state.products.sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name));
+            localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(state.products));
+          }
+          localStorage.setItem(STORAGE_KEYS.CATALOG_VER, CURRENT_CATALOG_VERSION);
+        }
       } else {
-        state.products = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
-          ? window.DEFAULT_BRUMBYS_PRODUCTS.map(p => ({ ...p }))
-          : [];
+        state.products = defaults;
+        localStorage.setItem(STORAGE_KEYS.CATALOG_VER, CURRENT_CATALOG_VERSION);
       }
     } catch {
       state.products = Array.isArray(window.DEFAULT_BRUMBYS_PRODUCTS)
@@ -1863,7 +1887,7 @@
       return;
     }
 
-    const allCatOptions = ['Bread', 'Rolls', 'Hot Products', 'Savoury', 'Mini', 'Sweet', 'Sandwiches', 'Seasonal', 'Vegan', 'Other'];
+    const allCatOptions = ['Bread', 'Rolls', 'Hot Products', 'Savoury', 'Sweet', 'Drinks', 'Coffee & Hot Drinks', 'Mini', 'Sandwiches', 'Seasonal', 'Vegan', 'Other'];
 
     listEl.innerHTML = filtered.map(p => {
       if (state.editingProductName === p.name) {
