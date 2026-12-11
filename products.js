@@ -49,6 +49,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
+    "name": "Olive Sourdough",
+    "category": "Bread"
+  },
+  {
     "name": "Pasta Dura Loaf",
     "category": "Bread"
   },
@@ -65,10 +69,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
-    "name": "Red Onion Cobb",
-    "category": "Bread"
-  },
-  {
     "name": "Rosemary, Garlic & Salt Vienna",
     "category": "Bread"
   },
@@ -81,15 +81,7 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
-    "name": "Sourdough Loaf",
-    "category": "Bread"
-  },
-  {
-    "name": "Sourdough Vienna",
-    "category": "Bread"
-  },
-  {
-    "name": "Tiger Cob",
+    "name": "Sourdough Farmhouse",
     "category": "Bread"
   },
   {
@@ -125,10 +117,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
-    "name": "White Mini Cobb Loaf",
-    "category": "Bread"
-  },
-  {
     "name": "White Sandwich Loaf",
     "category": "Bread"
   },
@@ -138,6 +126,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Wholemeal Cafe Loaf",
+    "category": "Bread"
+  },
+  {
+    "name": "Wholemeal Cob",
     "category": "Bread"
   },
   {

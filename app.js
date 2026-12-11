@@ -13,7 +13,7 @@
     UNSAVED: 'brumbys_unsaved_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v8-173';
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v9-171';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
@@ -262,6 +262,7 @@
             'beesting bun mini', 'mini cupcake iced',
             'apple glen', 'wildberry & custard glen',
             'cheese & bacon twist', 'classic garlic twist', 'spinach & feta twist',
+            'white mini cobb loaf', 'tiger cob', 'red onion cobb', 'sourdough loaf', 'sourdough vienna',
           ]);
           state.products = state.products.filter(
             p => !deprecatedSizeDupes.has(String(p.name || '').trim().toLowerCase())
