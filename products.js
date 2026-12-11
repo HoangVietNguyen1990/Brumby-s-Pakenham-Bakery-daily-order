@@ -1,4 +1,4 @@
-// Brumby's Pakenham full catalog (brumbys.com.au + Store POS receipts)
+// Brumby's Pakenham catalog (deduplicated by size — sizes selected via quick buttons)
 window.DEFAULT_BRUMBYS_PRODUCTS = [
   {
     "name": "Ancient Grain Sourdough Vienna",
@@ -129,103 +129,39 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
-    "name": "Caffe Latte Large",
+    "name": "Caffe Latte",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Caffe Latte Medium",
+    "name": "Cappuccino",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Caffe Latte Small",
+    "name": "Flat White",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Cappuccino Large",
+    "name": "Hot Chocolate",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Cappuccino Medium",
+    "name": "Long Black",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Cappuccino Small",
+    "name": "Mocha",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Flat White Large",
+    "name": "Tea Black",
     "category": "Coffee & Hot Drinks"
   },
   {
-    "name": "Flat White Medium",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Flat White Small",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Hot Chocolate Large",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Hot Chocolate Medium",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Hot Chocolate Small",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Long Black Large",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Long Black Medium",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Long Black Small",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Mocha Large",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Mocha Medium",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Mocha Small",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Tea Black Large",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Tea Black Medium",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Tea Black Small",
-    "category": "Coffee & Hot Drinks"
-  },
-  {
-    "name": "Coke 390ml",
+    "name": "Coke",
     "category": "Drinks"
   },
   {
-    "name": "Coke 600ml",
-    "category": "Drinks"
-  },
-  {
-    "name": "Coke Zero 390ml",
-    "category": "Drinks"
-  },
-  {
-    "name": "Coke Zero 600ml",
+    "name": "Coke Zero",
     "category": "Drinks"
   },
   {
@@ -233,11 +169,11 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Drinks"
   },
   {
-    "name": "Fanta 600ml",
+    "name": "Fanta",
     "category": "Drinks"
   },
   {
-    "name": "Fanta Raspberry 600ml",
+    "name": "Fanta Raspberry",
     "category": "Drinks"
   },
   {
@@ -273,7 +209,7 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Drinks"
   },
   {
-    "name": "Sprite Lemon 600ml",
+    "name": "Sprite Lemon",
     "category": "Drinks"
   },
   {
@@ -561,10 +497,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Sweet"
   },
   {
-    "name": "Beesting Bun Mini",
-    "category": "Sweet"
-  },
-  {
     "name": "Blueberry & Custard Danish",
     "category": "Sweet"
   },
@@ -622,10 +554,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Long John Donut",
-    "category": "Sweet"
-  },
-  {
-    "name": "Mini Cupcake Iced",
     "category": "Sweet"
   },
   {

@@ -13,13 +13,29 @@
     UNSAVED: 'brumbys_unsaved_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-168';
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-sizes-v2';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
   const LOAF_SLICES = ['Sandwich', 'Toast'];
+  const COFFEE_SIZES = ['Small', 'Medium', 'Large'];
+  const DRINK_BOTTLE_SIZES = ['390ml', '600ml'];
+  const CAKE_MINI_SIZES = ['Regular', 'Mini'];
+  const MULTI_SIZE_DRINKS = new Set(['coke', 'coke zero', 'fanta', 'fanta raspberry', 'sprite lemon']);
+  const MULTI_SIZE_CAKES = new Set(['beesting bun', 'cupcake iced']);
   const ROLL_UNITS = ['Each', '6-Pack'];
   const ITEM_UNITS = ['Each', '4-Pack', '6-Pack', 'Dozen', 'Pack'];
+
+  function getSizeOptionsForProduct(productName) {
+    const name = String(productName || '').trim();
+    if (!name) return [];
+    const lower = name.toLowerCase();
+    const cat = findProductCategory(name);
+    if (cat === 'Coffee & Hot Drinks') return COFFEE_SIZES;
+    if (MULTI_SIZE_DRINKS.has(lower)) return DRINK_BOTTLE_SIZES;
+    if (MULTI_SIZE_CAKES.has(lower)) return CAKE_MINI_SIZES;
+    return [];
+  }
 
   function isBreadRoll(productName) {
     const name = String(productName || '').trim();
@@ -230,22 +246,34 @@
       const savedVer = localStorage.getItem(STORAGE_KEYS.CATALOG_VER);
       if (savedProducts) {
         state.products = JSON.parse(savedProducts);
-        // Auto-merge newly added store catalog items once per catalog version
+        // Auto-sync catalog updates (add new base items & strip old size-duplicate entries)
         if (savedVer !== CURRENT_CATALOG_VERSION && defaults.length > 0) {
+          const deprecatedSizeDupes = new Set([
+            'caffe latte small', 'caffe latte medium', 'caffe latte large',
+            'cappuccino small', 'cappuccino medium', 'cappuccino large',
+            'flat white small', 'flat white medium', 'flat white large',
+            'hot chocolate small', 'hot chocolate medium', 'hot chocolate large',
+            'long black small', 'long black medium', 'long black large',
+            'mocha small', 'mocha medium', 'mocha large',
+            'tea black small', 'tea black medium', 'tea black large',
+            'coke 390ml', 'coke 600ml',
+            'coke zero 390ml', 'coke zero 600ml',
+            'fanta 600ml', 'fanta raspberry 600ml', 'sprite lemon 600ml',
+            'beesting bun mini', 'mini cupcake iced',
+          ]);
+          state.products = state.products.filter(
+            p => !deprecatedSizeDupes.has(String(p.name || '').trim().toLowerCase())
+          );
           const seen = new Set(state.products.map(p => String(p.name || '').trim().toLowerCase()));
-          let merged = 0;
           for (const d of defaults) {
             const k = String(d.name || '').trim().toLowerCase();
             if (k && !seen.has(k)) {
               seen.add(k);
               state.products.push(d);
-              merged++;
             }
           }
-          if (merged > 0) {
-            state.products.sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name));
-            localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(state.products));
-          }
+          state.products.sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name));
+          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(state.products));
           localStorage.setItem(STORAGE_KEYS.CATALOG_VER, CURRENT_CATALOG_VERSION);
         }
       } else {
@@ -488,13 +516,15 @@
     delBtn.setAttribute('aria-label', 'Remove item row');
     delBtn.textContent = '×';
 
-    // Roll / Loaf Options Bar (Topping for rolls & loaves + Slice for loaves)
+    // Roll / Loaf / Drink / Coffee Options Bar (Topping, Slice, or Size)
     const optionsBar = document.createElement('div');
     optionsBar.className = 'item-options-bar hidden';
     optionsBar.dataset.selectedTopping = '';
     optionsBar.dataset.selectedSlice = '';
+    optionsBar.dataset.selectedSize = '';
 
     const toppingGroup = document.createElement('div');
+    toppingGroup.className = 'hidden';
     toppingGroup.style.display = 'flex';
     toppingGroup.style.flexWrap = 'wrap';
     toppingGroup.style.alignItems = 'center';
@@ -549,15 +579,64 @@
       sliceGroup.appendChild(btn);
     });
 
+    const sizeGroup = document.createElement('div');
+    sizeGroup.className = 'hidden';
+    sizeGroup.style.display = 'flex';
+    sizeGroup.style.flexWrap = 'wrap';
+    sizeGroup.style.alignItems = 'center';
+    sizeGroup.style.gap = '6px';
+    sizeGroup.style.width = '100%';
+
     optionsBar.appendChild(toppingGroup);
     optionsBar.appendChild(sliceGroup);
+    optionsBar.appendChild(sizeGroup);
+
+    let lastSizeKey = '';
+    function renderSizeChips(sizeList) {
+      const key = sizeList.join('|');
+      if (key === lastSizeKey) return;
+      lastSizeKey = key;
+      sizeGroup.innerHTML = '';
+      if (!sizeList.length) {
+        optionsBar.dataset.selectedSize = '';
+        return;
+      }
+      if (!sizeList.includes(optionsBar.dataset.selectedSize)) {
+        optionsBar.dataset.selectedSize = '';
+      }
+      const sLbl = document.createElement('span');
+      sLbl.className = 'item-options-label';
+      sLbl.textContent = 'Size:';
+      sizeGroup.appendChild(sLbl);
+
+      sizeList.forEach(sz => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'opt-chip' + (optionsBar.dataset.selectedSize === sz ? ' active' : '');
+        btn.textContent = sz;
+        btn.addEventListener('click', () => {
+          const already = optionsBar.dataset.selectedSize === sz;
+          optionsBar.dataset.selectedSize = already ? '' : sz;
+          sizeGroup.querySelectorAll('.opt-chip').forEach(c => {
+            c.classList.toggle('active', c.textContent === optionsBar.dataset.selectedSize);
+          });
+        });
+        sizeGroup.appendChild(btn);
+      });
+    }
 
     function syncRollOptionsVisibility() {
       const isRoll = isBreadRoll(prodInput.value);
       const isLoaf = isBreadLoaf(prodInput.value);
-      const showAny = isRoll || isLoaf;
+      const sizeList = getSizeOptionsForProduct(prodInput.value);
+      const hasSizes = sizeList.length > 0;
+      const showAny = isRoll || isLoaf || hasSizes;
+
       optionsBar.classList.toggle('hidden', !showAny);
+      toppingGroup.classList.toggle('hidden', !(isRoll || isLoaf));
       sliceGroup.classList.toggle('hidden', !isLoaf);
+      sizeGroup.classList.toggle('hidden', !hasSizes);
+      renderSizeChips(sizeList);
 
       // Update unit choices: Rolls only allow Each and 6-Pack
       const allowedUnits = isRoll ? ROLL_UNITS : ITEM_UNITS;
@@ -571,13 +650,16 @@
       });
       unitSelect.value = allowedUnits.includes(prevUnit) ? prevUnit : 'Each';
 
-      if (!showAny) {
+      if (!(isRoll || isLoaf)) {
         optionsBar.dataset.selectedTopping = '';
-        optionsBar.dataset.selectedSlice = '';
-        optionsBar.querySelectorAll('.opt-chip').forEach(c => c.classList.remove('active'));
-      } else if (!isLoaf) {
+        toppingGroup.querySelectorAll('.opt-chip').forEach(c => c.classList.remove('active'));
+      }
+      if (!isLoaf) {
         optionsBar.dataset.selectedSlice = '';
         sliceGroup.querySelectorAll('.opt-chip').forEach(c => c.classList.remove('active'));
+      }
+      if (!hasSizes) {
+        optionsBar.dataset.selectedSize = '';
       }
     }
 
@@ -776,6 +858,7 @@
       const p = pEl.value.trim();
       const optParts = [];
       if (optBar && !optBar.classList.contains('hidden')) {
+        if (optBar.dataset.selectedSize) optParts.push(optBar.dataset.selectedSize);
         if (optBar.dataset.selectedTopping) optParts.push(optBar.dataset.selectedTopping);
         if (optBar.dataset.selectedSlice) optParts.push(optBar.dataset.selectedSlice);
       }
@@ -1423,11 +1506,14 @@
     (order.items || []).forEach(it => {
       const rowWrap = createOrderItemRow(String(it.quantity), it.productName, it.unit || 'Each', it.option || '');
       rowWrap.dataset.wasPicked = it.picked ? 'true' : 'false';
-      // Pre-select topping/slice chips if present
+      // Pre-select size/topping/slice chips if present
       if (it.option) {
         const optBar = rowWrap.querySelector('.item-options-bar');
         const parts = it.option.split(',').map(s => s.trim());
         parts.forEach(pt => {
+          if (COFFEE_SIZES.includes(pt) || DRINK_BOTTLE_SIZES.includes(pt) || CAKE_MINI_SIZES.includes(pt)) {
+            optBar.dataset.selectedSize = pt;
+          }
           if (SEED_TOPPINGS.includes(pt)) optBar.dataset.selectedTopping = pt;
           if (LOAF_SLICES.includes(pt)) optBar.dataset.selectedSlice = pt;
         });
@@ -1466,6 +1552,7 @@
         const optBar = w.querySelector('.item-options-bar');
         const optParts = [];
         if (optBar && !optBar.classList.contains('hidden')) {
+          if (optBar.dataset.selectedSize) optParts.push(optBar.dataset.selectedSize);
           if (optBar.dataset.selectedTopping) optParts.push(optBar.dataset.selectedTopping);
           if (optBar.dataset.selectedSlice) optParts.push(optBar.dataset.selectedSlice);
         }
