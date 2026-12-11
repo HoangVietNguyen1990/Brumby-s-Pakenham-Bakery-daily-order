@@ -421,7 +421,7 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
-    "name": "Cheese & Bacon Twist",
+    "name": "Cheese & Bacon Tear & Share",
     "category": "Savoury"
   },
   {
@@ -429,7 +429,7 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
-    "name": "Classic Garlic Twist",
+    "name": "Classic Garlic Tear & Share",
     "category": "Savoury"
   },
   {
@@ -473,7 +473,7 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
-    "name": "Spinach & Feta Twist",
+    "name": "Spinach & Feta Tear & Share",
     "category": "Savoury"
   },
   {
@@ -530,10 +530,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Apple Cake",
-    "category": "Sweet"
-  },
-  {
-    "name": "Apple Glen",
     "category": "Sweet"
   },
   {
@@ -686,10 +682,6 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Vanilla Slice Donut",
-    "category": "Sweet"
-  },
-  {
-    "name": "Wildberry & Custard Glen",
     "category": "Sweet"
   },
   {

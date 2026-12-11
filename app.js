@@ -13,7 +13,7 @@
     UNSAVED: 'brumbys_unsaved_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v6-174';
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v7-172';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
@@ -260,6 +260,8 @@
             'coke zero 390ml', 'coke zero 600ml',
             'fanta 600ml', 'fanta raspberry 600ml', 'sprite lemon 600ml',
             'beesting bun mini', 'mini cupcake iced',
+            'apple glen', 'wildberry & custard glen',
+            'cheese & bacon twist', 'classic garlic twist', 'spinach & feta twist',
           ]);
           state.products = state.products.filter(
             p => !deprecatedSizeDupes.has(String(p.name || '').trim().toLowerCase())
