@@ -449,7 +449,15 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
+    "name": "Pizza Roll Margherita",
+    "category": "Savoury"
+  },
+  {
     "name": "Pizza Roll Meat Lovers",
+    "category": "Savoury"
+  },
+  {
+    "name": "Pizza Roll Spinach & Feta",
     "category": "Savoury"
   },
   {
