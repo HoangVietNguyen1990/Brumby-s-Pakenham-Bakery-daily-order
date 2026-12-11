@@ -13,7 +13,7 @@
     UNSAVED: 'brumbys_unsaved_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v7-172';
+  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v8-173';
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];

@@ -413,6 +413,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Savoury"
   },
   {
+    "name": "Cheddarmite Scroll",
+    "category": "Savoury"
+  },
+  {
     "name": "Cheese & Bacon Mini Roll",
     "category": "Savoury"
   },
