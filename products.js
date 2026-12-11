@@ -53,6 +53,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
+    "name": "Pane di Casa Vienna",
+    "category": "Bread"
+  },
+  {
     "name": "Pasta Dura Loaf",
     "category": "Bread"
   },
