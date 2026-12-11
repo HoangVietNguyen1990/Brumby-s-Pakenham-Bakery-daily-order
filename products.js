@@ -21,6 +21,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
     "category": "Bread"
   },
   {
+    "name": "Italian Cheese & Mixed Herb Baguette",
+    "category": "Bread"
+  },
+  {
     "name": "Italian Vienna",
     "category": "Bread"
   },
@@ -38,6 +42,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Multigrain Sandwich Loaf",
+    "category": "Bread"
+  },
+  {
+    "name": "Multigrain Vienna",
     "category": "Bread"
   },
   {
@@ -134,6 +142,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Wholemeal Sandwich Loaf",
+    "category": "Bread"
+  },
+  {
+    "name": "Wholemeal Vienna",
     "category": "Bread"
   },
   {
@@ -314,6 +326,10 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   },
   {
     "name": "Bigger Than Texas Round Roll",
+    "category": "Rolls"
+  },
+  {
+    "name": "Entertainment Roll",
     "category": "Rolls"
   },
   {
