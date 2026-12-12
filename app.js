@@ -1225,6 +1225,9 @@
               <div class="card-btn-group">
                 <button type="button" class="btn-card-label" data-label-order="${escapeHtml(o.orderNo)}">Label</button>
                 <button type="button" class="btn-card-edit" data-edit-order="${escapeHtml(o.orderNo)}">Edit</button>
+                <button type="button" class="btn-card-trash" data-delete-card-order="${escapeHtml(o.orderNo)}" aria-label="Delete ${escapeHtml(o.orderNo)}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+                </button>
               </div>
             </div>
           </article>
@@ -1262,6 +1265,13 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         openEditOrderModal(btn.dataset.editOrder);
+      });
+    });
+
+    container.querySelectorAll('[data-delete-card-order]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openConfirmDeleteOrderModal(btn.dataset.deleteCardOrder);
       });
     });
 
@@ -1402,13 +1412,36 @@
     });
 
     sheet.querySelector('#popup-btn-delete').addEventListener('click', () => {
-      if (confirm(`Delete order ${orderNo}?`)) {
-        state.orders = state.orders.filter(o => o.orderNo !== orderNo);
-        persistOrders(true);
-        closeModal();
-        renderOrdersTab();
-        showToast(`Deleted ${orderNo}`);
-      }
+      openConfirmDeleteOrderModal(orderNo);
+    });
+  }
+
+  function openConfirmDeleteOrderModal(orderNo) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order) return;
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Delete ${escapeHtml(order.orderNo)}?</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+      <div class="rule-alert-box danger">
+        Are you sure you want to permanently delete <strong>${escapeHtml(order.orderNo)}</strong> (${escapeHtml(order.customerName)} · ${escapeHtml(formatTime12h(order.deliveryTime))})?<br/>
+        This action cannot be undone.
+      </div>
+      <div class="modal-btn-row">
+        <button type="button" class="btn-outline" data-close-modal>Cancel</button>
+        <button type="button" class="btn-danger" id="confirm-delete-order-btn">Yes, Delete</button>
+      </div>
+    `);
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    sheet.querySelector('#confirm-delete-order-btn').addEventListener('click', () => {
+      state.orders = state.orders.filter(o => o.orderNo !== orderNo);
+      persistOrders(true);
+      closeModal();
+      renderOrdersTab();
+      showToast(`Deleted ${orderNo}`);
     });
   }
 
