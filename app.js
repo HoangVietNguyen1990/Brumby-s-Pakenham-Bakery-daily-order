@@ -132,6 +132,115 @@
     document.getElementById('modal-sheet').innerHTML = '';
   }
 
+  function setNewOrderTimeUI(hhmm) {
+    const val = hhmm || '09:00';
+    const hiddenEl = document.getElementById('delivery-time');
+    const dispEl = document.getElementById('delivery-time-display');
+    const btnEl = document.getElementById('delivery-time-btn');
+    if (hiddenEl) hiddenEl.value = val;
+    if (dispEl) dispEl.textContent = formatTime12h(val);
+    if (btnEl) btnEl.classList.remove('invalid');
+  }
+
+  function openTimePickerModal(currentHHMM, onSelect) {
+    const parts = String(currentHHMM || '09:00').split(':');
+    let selHour = parseInt(parts[0], 10);
+    let selMin = parseInt(parts[1], 10);
+    if (Number.isNaN(selHour) || selHour < 5 || selHour > 19) selHour = 9;
+    if (Number.isNaN(selMin) || selMin < 0 || selMin > 59) selMin = 0;
+
+    const hours = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+    const quickMins = [0, 15, 30, 45];
+
+    function toHHMM(h, m) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function fmtHourBtn(h) {
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 || 12;
+      return `${h12} ${ampm}`;
+    }
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Select Pickup / Delivery Time</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+
+      <div class="tp-preview-bar">
+        <span class="tp-preview-time" id="tp-preview-val">${formatTime12h(toHHMM(selHour, selMin))}</span>
+        <span class="tp-early-tag hidden" id="tp-early-badge">Before 8:30 AM</span>
+      </div>
+
+      <div class="field">
+        <label>1. Tap Hour</label>
+        <div class="tp-grid-hours" id="tp-hours">
+          ${hours.map(h => `<button type="button" class="tp-slot-btn ${h === selHour ? 'active' : ''}" data-tp-h="${h}">${fmtHourBtn(h)}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <label>2. Tap Minutes</label>
+        <div class="tp-grid-mins" id="tp-mins">
+          ${quickMins.map(m => `<button type="button" class="tp-slot-btn ${m === selMin ? 'active' : ''}" data-tp-m="${m}">:${String(m).padStart(2, '0')}</button>`).join('')}
+        </div>
+        <div class="tp-fine-row">
+          <button type="button" class="tp-fine-btn" id="tp-minus-5">- 5 min</button>
+          <button type="button" class="tp-fine-btn" id="tp-plus-5">+ 5 min</button>
+        </div>
+      </div>
+
+      <div class="modal-btn-row">
+        <button type="button" class="btn-outline" data-close-modal>Cancel</button>
+        <button type="button" class="btn-primary" id="tp-confirm-btn">Set Time</button>
+      </div>
+    `);
+
+    function refreshPreview() {
+      const hhmm = toHHMM(selHour, selMin);
+      sheet.querySelector('#tp-preview-val').textContent = formatTime12h(hhmm);
+      sheet.querySelector('#tp-early-badge').classList.toggle('hidden', hhmm >= '08:30');
+      sheet.querySelectorAll('[data-tp-h]').forEach(b => b.classList.toggle('active', parseInt(b.dataset.tpH, 10) === selHour));
+      sheet.querySelectorAll('[data-tp-m]').forEach(b => b.classList.toggle('active', parseInt(b.dataset.tpM, 10) === selMin));
+    }
+
+    refreshPreview();
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    sheet.querySelectorAll('[data-tp-h]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selHour = parseInt(btn.dataset.tpH, 10);
+        refreshPreview();
+      });
+    });
+    sheet.querySelectorAll('[data-tp-m]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selMin = parseInt(btn.dataset.tpM, 10);
+        refreshPreview();
+      });
+    });
+    sheet.querySelector('#tp-minus-5').addEventListener('click', () => {
+      let total = selHour * 60 + selMin - 5;
+      if (total < 6 * 60) total = 6 * 60;
+      selHour = Math.floor(total / 60);
+      selMin = total % 60;
+      refreshPreview();
+    });
+    sheet.querySelector('#tp-plus-5').addEventListener('click', () => {
+      let total = selHour * 60 + selMin + 5;
+      if (total > 17 * 60 + 55) total = 17 * 60 + 55;
+      selHour = Math.floor(total / 60);
+      selMin = total % 60;
+      refreshPreview();
+    });
+    sheet.querySelector('#tp-confirm-btn').addEventListener('click', () => {
+      const chosen = toHHMM(selHour, selMin);
+      closeModal();
+      if (onSelect) onSelect(chosen);
+    });
+  }
+
   // =========================================================
   // Utilities
   // =========================================================
@@ -2567,7 +2676,7 @@
 
     // Default form values
     document.getElementById('delivery-date').value = getTodayISO(0);
-    document.getElementById('delivery-time').value = '09:00';
+    setNewOrderTimeUI('09:00');
     document.getElementById('orders-date-picker').value = state.selectedDate;
     const printDateInit = document.getElementById('print-date-picker');
     if (printDateInit) printDateInit.value = state.selectedDate;
@@ -2582,6 +2691,14 @@
     });
 
     // Tab 1: New Order events
+    const deliveryTimeBtn = document.getElementById('delivery-time-btn');
+    if (deliveryTimeBtn) {
+      deliveryTimeBtn.addEventListener('click', () => {
+        const cur = document.getElementById('delivery-time').value || '09:00';
+        openTimePickerModal(cur, setNewOrderTimeUI);
+      });
+    }
+
     const payCycleBtn = document.getElementById('btn-pay-status');
     if (payCycleBtn) {
       payCycleBtn.addEventListener('click', () => {

@@ -1724,6 +1724,109 @@ textarea {
   cursor: pointer;
 }
 
+/* =========================================
+   2-TAP BAKERY TIME PICKER
+========================================= */
+.time-picker-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-white);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.time-picker-trigger.invalid {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.tp-preview-bar {
+  background: var(--brand-green-soft);
+  border: 1.5px solid var(--brand-green);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-preview-time {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--brand-green);
+  letter-spacing: 0.02em;
+}
+
+.tp-early-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--status-orange);
+  background: var(--status-orange-soft);
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.tp-grid-hours {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.tp-grid-mins {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.tp-slot-btn {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-cream);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tp-slot-btn.active {
+  background: var(--brand-green);
+  color: #FFFFFF;
+  border-color: var(--brand-green);
+}
+
+.tp-fine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.tp-fine-btn {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-white);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .btn-batch-inline {
   width: 100%;
   min-height: 42px;
