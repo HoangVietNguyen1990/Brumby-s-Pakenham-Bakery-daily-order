@@ -280,9 +280,35 @@
     return { width: W, height: H, qrUrl };
   }
 
+  function detectUnsupportedBrowser() {
+    const ua = navigator.userAgent || '';
+    if (/Zalo|FBAN|FBAV|Messenger|Instagram|Line\/|MicroMessenger/i.test(ua)) {
+      return 'In-app browser detected (Zalo/Messenger/etc.). Tap ⋮ (top right) → "Open in Chrome" to use Bluetooth printing.';
+    }
+    if (/SamsungBrowser/i.test(ua)) {
+      return 'Samsung Internet does not support Web Bluetooth. Please open this link in Google Chrome.';
+    }
+    return '';
+  }
+
+  function resetBluetoothClient() {
+    try {
+      if (btClient && typeof btClient.disconnect === 'function') {
+        btClient.disconnect();
+      }
+    } catch {
+      // ignore disconnect errors
+    }
+    btClient = null;
+  }
+
   async function ensureBluetoothConnected(onStatus) {
+    const browserWarn = detectUnsupportedBrowser();
+    if (browserWarn) {
+      throw new Error(browserWarn);
+    }
     if (!navigator.bluetooth) {
-      throw new Error('Web Bluetooth is not supported on this browser. Use Android/Desktop Chrome, Bluefy on iPhone, or tap "Save / Share Label PNG" to print via the NIIMBOT app.');
+      throw new Error('Web Bluetooth is not supported on this browser. Open in Google Chrome (Android/PC), Bluefy (iPhone), or tap "Save / Share Label PNG" to print via the NIIMBOT app.');
     }
     if (typeof window.niimbluelib === 'undefined') {
       throw new Error('Niimbot Bluetooth library is still loading. Check your internet connection and try again.');
@@ -294,9 +320,18 @@
 
     if (!btClient.isConnected()) {
       if (onStatus) onStatus('Select your Niimbot B1 printer...');
-      await btClient.connect();
-      if (typeof btClient.fetchPrinterInfo === 'function') {
-        await btClient.fetchPrinterInfo();
+      try {
+        await btClient.connect();
+        if (typeof btClient.fetchPrinterInfo === 'function') {
+          await btClient.fetchPrinterInfo();
+        }
+      } catch (err) {
+        resetBluetoothClient();
+        const msg = err && err.message ? err.message : String(err || '');
+        if (/cancel/i.test(msg)) {
+          throw new Error('Bluetooth selection cancelled.');
+        }
+        throw new Error(`Bluetooth connect failed (${msg || 'no picker'}). Make sure you opened this page in Google Chrome, Bluetooth + Location are ON, Chrome has "Nearby devices" permission, and the B1 is disconnected from other phones.`);
       }
     }
     return btClient;
@@ -310,26 +345,31 @@
     const taskName = (typeof client.getPrintTaskType === 'function' && client.getPrintTaskType()) || 'B1';
     const pageColor = 0; // 0 = Monochrome (required by Niimbot B1 printTask.isSupportColor(0))
 
-    for (let i = 1; i <= copies; i++) {
-      if (onStatus) onStatus(`Printing label ${i} of ${copies}...`);
-      const tempCanvas = document.createElement('canvas');
-      renderOrderLabelCanvas(tempCanvas, order, {
-        size: sizeKey,
-        bagIndex: i,
-        bagTotal: copies,
-      });
+    try {
+      for (let i = 1; i <= copies; i++) {
+        if (onStatus) onStatus(`Printing label ${i} of ${copies}...`);
+        const tempCanvas = document.createElement('canvas');
+        renderOrderLabelCanvas(tempCanvas, order, {
+          size: sizeKey,
+          bagIndex: i,
+          bagTotal: copies,
+        });
 
-      const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
+        const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
 
-      const taskOpts = { totalPages: 1, density: 2, pageColor };
-      const printTask = client.abstraction
-        ? client.abstraction.newPrintTask(taskName, taskOpts)
-        : client.protocol.newPrintTask(taskName, taskOpts);
+        const taskOpts = { totalPages: 1, density: 2, pageColor };
+        const printTask = client.abstraction
+          ? client.abstraction.newPrintTask(taskName, taskOpts)
+          : client.protocol.newPrintTask(taskName, taskOpts);
 
-      await printTask.printInit();
-      await printTask.printPage(encoded, 1);
-      await printTask.waitForPageFinished();
-      await printTask.waitForFinished();
+        await printTask.printInit();
+        await printTask.printPage(encoded, 1);
+        await printTask.waitForPageFinished();
+        await printTask.waitForFinished();
+      }
+    } catch (err) {
+      resetBluetoothClient();
+      throw err;
     }
 
     if (onStatus) onStatus(`Printed ${copies} label(s) on Niimbot B1!`);
