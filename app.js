@@ -331,10 +331,10 @@
   // =========================================================
   // Fuzzy / Smart Product Search
   // =========================================================
-  function searchProducts(query, limit = 8) {
+  function searchProducts(query, emptyLimit = 20) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) {
-      return state.products.slice(0, limit);
+      return state.products.slice(0, emptyLimit);
     }
 
     const tokens = q.split(/\s+/).filter(Boolean);
@@ -366,7 +366,8 @@
     }
 
     scored.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
-    return scored.slice(0, limit).map(s => s.product);
+    // Return ALL matching products (no 8-item cutoff) so newly added items always appear
+    return scored.map(s => s.product);
   }
 
   // =========================================================
@@ -693,7 +694,7 @@
         if (m !== menu) m.classList.add('hidden');
       });
 
-      const matches = searchProducts(prodInput.value, 8);
+      const matches = searchProducts(prodInput.value);
       menu.innerHTML = '';
       highlightedIdx = -1;
 

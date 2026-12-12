@@ -349,8 +349,9 @@ textarea {
   border: 1.5px solid var(--brand-green);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(35, 31, 32, 0.16);
-  max-height: 240px;
+  max-height: 280px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 6px;
   display: flex;
   flex-direction: column;
