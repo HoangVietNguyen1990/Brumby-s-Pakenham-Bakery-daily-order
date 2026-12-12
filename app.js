@@ -132,14 +132,51 @@
     document.getElementById('modal-sheet').innerHTML = '';
   }
 
+  function populateTimeSelects(hourSel, minSel, hhmm = '09:00') {
+    const parts = String(hhmm || '09:00').split(':');
+    let hVal = parseInt(parts[0], 10);
+    let mVal = parseInt(parts[1], 10);
+    if (Number.isNaN(hVal) || hVal < 6 || hVal > 17) hVal = 9;
+    if (Number.isNaN(mVal) || mVal < 0 || mVal > 59) mVal = 0;
+    // Snap minute to nearest 5 if needed, or include exact minute if custom
+    const mins = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+    if (!mins.includes(mVal)) {
+      mins.push(mVal);
+      mins.sort((a, b) => a - b);
+    }
+
+    hourSel.innerHTML = '';
+    for (let h = 6; h <= 17; h++) {
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 || 12;
+      const opt = document.createElement('option');
+      opt.value = String(h).padStart(2, '0');
+      opt.textContent = `${h12} ${ampm}`;
+      hourSel.appendChild(opt);
+    }
+    hourSel.value = String(hVal).padStart(2, '0');
+
+    minSel.innerHTML = '';
+    for (const m of mins) {
+      const opt = document.createElement('option');
+      opt.value = String(m).padStart(2, '0');
+      opt.textContent = `:${String(m).padStart(2, '0')}`;
+      minSel.appendChild(opt);
+    }
+    minSel.value = String(mVal).padStart(2, '0');
+  }
+
   function setNewOrderTimeUI(hhmm) {
     const val = hhmm || '09:00';
     const hiddenEl = document.getElementById('delivery-time');
-    const dispEl = document.getElementById('delivery-time-display');
-    const btnEl = document.getElementById('delivery-time-btn');
-    if (hiddenEl) hiddenEl.value = val;
-    if (dispEl) dispEl.textContent = formatTime12h(val);
-    if (btnEl) btnEl.classList.remove('invalid');
+    const hSel = document.getElementById('delivery-hour');
+    const mSel = document.getElementById('delivery-min');
+    if (hSel && mSel) {
+      populateTimeSelects(hSel, mSel, val);
+      if (hiddenEl) hiddenEl.value = `${hSel.value}:${mSel.value}`;
+    } else if (hiddenEl) {
+      hiddenEl.value = val;
+    }
   }
 
   function openTimePickerModal(currentHHMM, onSelect) {
@@ -1587,7 +1624,10 @@
         </div>
         <div class="field">
           <label>Delivery Time *</label>
-          <input id="edit-time" type="time" value="${escapeHtml(order.deliveryTime)}" />
+          <div class="time-split-row">
+            <select id="edit-hour" aria-label="Edit Hour"></select>
+            <select id="edit-min" aria-label="Edit Minute"></select>
+          </div>
         </div>
       </div>
 
@@ -1644,6 +1684,7 @@
 
     const editStaffSel = sheet.querySelector('#edit-taken-by');
     const editStaffCust = sheet.querySelector('#edit-taken-by-custom');
+    populateTimeSelects(sheet.querySelector('#edit-hour'), sheet.querySelector('#edit-min'), order.deliveryTime || '09:00');
     editStaffSel.addEventListener('change', () => {
       editStaffCust.classList.toggle('hidden', editStaffSel.value !== '__other__');
     });
@@ -1680,7 +1721,7 @@
       const newName = sheet.querySelector('#edit-cust-name').value.trim();
       const newPhone = sheet.querySelector('#edit-cust-phone').value.trim();
       const newDate = sheet.querySelector('#edit-date').value;
-      const newTime = sheet.querySelector('#edit-time').value;
+      const newTime = `${sheet.querySelector('#edit-hour').value}:${sheet.querySelector('#edit-min').value}`;
       const newDiscount = sheet.querySelector('#edit-discount').value.trim();
       const newStaff = editStaffSel.value === '__other__' ? editStaffCust.value.trim() : editStaffSel.value;
       const newNotes = sheet.querySelector('#edit-notes').value.trim();
@@ -2691,13 +2732,15 @@
     });
 
     // Tab 1: New Order events
-    const deliveryTimeBtn = document.getElementById('delivery-time-btn');
-    if (deliveryTimeBtn) {
-      deliveryTimeBtn.addEventListener('click', () => {
-        const cur = document.getElementById('delivery-time').value || '09:00';
-        openTimePickerModal(cur, setNewOrderTimeUI);
-      });
-    }
+    const deliveryHourSel = document.getElementById('delivery-hour');
+    const deliveryMinSel = document.getElementById('delivery-min');
+    const syncNewTimeHidden = () => {
+      const h = deliveryHourSel ? deliveryHourSel.value : '09';
+      const m = deliveryMinSel ? deliveryMinSel.value : '00';
+      document.getElementById('delivery-time').value = `${h}:${m}`;
+    };
+    if (deliveryHourSel) deliveryHourSel.addEventListener('change', syncNewTimeHidden);
+    if (deliveryMinSel) deliveryMinSel.addEventListener('change', syncNewTimeHidden);
 
     const payCycleBtn = document.getElementById('btn-pay-status');
     if (payCycleBtn) {

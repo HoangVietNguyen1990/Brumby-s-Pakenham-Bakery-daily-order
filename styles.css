@@ -1727,22 +1727,16 @@ textarea {
 /* =========================================
    2-TAP BAKERY TIME PICKER
 ========================================= */
-.time-picker-trigger {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-radius: var(--radius-input);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-white);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 16px;
+.time-split-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 5px;
+}
+
+.time-split-row select {
+  padding: 10px 6px;
+  font-size: 14px;
   font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  cursor: pointer;
 }
 
 .time-picker-trigger.invalid {

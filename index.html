@@ -56,12 +56,12 @@
                 <input id="delivery-date" type="date" required />
               </div>
               <div class="field">
-                <label for="delivery-time-btn">Delivery Time <span class="req">*</span></label>
+                <label for="delivery-hour">Delivery Time <span class="req">*</span></label>
                 <input id="delivery-time" type="hidden" value="09:00" />
-                <button type="button" id="delivery-time-btn" class="time-picker-trigger">
-                  <span id="delivery-time-display">09:00 AM</span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                </button>
+                <div class="time-split-row">
+                  <select id="delivery-hour" aria-label="Delivery Hour"></select>
+                  <select id="delivery-min" aria-label="Delivery Minute"></select>
+                </div>
               </div>
             </div>
 
