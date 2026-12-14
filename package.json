@@ -1,0 +1,17 @@
+{
+  "name": "brumbys-pakenham-daily-order",
+  "version": "1.0.0",
+  "description": "Brumby's Pakenham Bakery Customer Order Manager (Mobile Web + Android APK with Exact Daily Alarms)",
+  "private": true,
+  "scripts": {
+    "build:www": "node scripts/prepare-www.js",
+    "android:prepare": "node scripts/prepare-android.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

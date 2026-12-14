@@ -1,0 +1,79 @@
+const fs = require('fs');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+const javaDstDir = path.join(root, 'android', 'app', 'src', 'main', 'java', 'au', 'com', 'brumbys', 'pakenham', 'orders');
+fs.mkdirSync(javaDstDir, { recursive: true });
+
+// 1. Copy native Java alarm & MainActivity files
+const javaFiles = [
+  'MainActivity.java',
+  'OrderAlarmPlugin.java',
+  'AlarmReceiver.java',
+  'AlarmRingerService.java',
+];
+
+for (const f of javaFiles) {
+  const src = path.join(root, 'android-native', f);
+  const dst = path.join(javaDstDir, f);
+  fs.copyFileSync(src, dst);
+  console.log(`Injected ${f}`);
+}
+
+// 2. Patch AndroidManifest.xml with exact alarm, lock-screen wake, foreground service, and Bluetooth permissions
+const manifestPath = path.join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+let manifest = fs.readFileSync(manifestPath, 'utf8');
+
+const permissions = [
+  '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+  '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
+  '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="android.permission.VIBRATE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
+  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+];
+
+for (const perm of permissions) {
+  if (!manifest.includes(perm)) {
+    manifest = manifest.replace('<application', `${perm}\n    <application`);
+  }
+}
+
+// Allow MainActivity to show over lock screen & turn screen on
+if (!manifest.includes('android:showWhenLocked="true"')) {
+  manifest = manifest.replace(
+    'android:name=".MainActivity"',
+    'android:name=".MainActivity"\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"'
+  );
+}
+
+// Register AlarmReceiver and AlarmRingerService inside <application>
+const componentsXml = `
+        <receiver
+            android:name=".AlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".AlarmRingerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+`;
+
+if (!manifest.includes('android:name=".AlarmRingerService"')) {
+  manifest = manifest.replace('</application>', `${componentsXml}    </application>`);
+}
+
+fs.writeFileSync(manifestPath, manifest, 'utf8');
+console.log('Patched AndroidManifest.xml successfully.');

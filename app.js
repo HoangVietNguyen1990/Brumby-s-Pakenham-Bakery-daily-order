@@ -451,6 +451,9 @@
       state.unsavedCount += 1;
       localStorage.setItem(STORAGE_KEYS.UNSAVED, String(state.unsavedCount));
     }
+    if (window.OrderAlarm && typeof window.OrderAlarm.syncNativeAlarms === 'function') {
+      window.OrderAlarm.syncNativeAlarms();
+    }
     updateHeaderAndBadges();
   }
 
@@ -2892,6 +2895,7 @@
     if (window.OrderAlarm) {
       window.OrderAlarm.init({
         getOrdersForDate: (iso) => getFilteredOrdersForDate(iso),
+        getAllOrderDates: () => Array.from(new Set(state.orders.map(o => o.deliveryDate).filter(Boolean))),
         onStatusChange: updateAlarmBellUI,
       });
       updateAlarmBellUI();

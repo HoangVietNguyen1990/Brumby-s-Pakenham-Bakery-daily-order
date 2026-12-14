@@ -1,0 +1,11 @@
+{
+  "appId": "au.com.brumbys.pakenham.orders",
+  "appName": "Brumby's Orders",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

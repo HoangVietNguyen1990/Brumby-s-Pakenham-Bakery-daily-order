@@ -32,7 +32,23 @@
 
   let activeAlarm = null; // { dateISO, slotId, slotLabel, ringing, snoozeUntil, burstCount, viewMode }
   let getOrdersProvider = () => [];
+  let getAllOrderDatesProvider = () => [];
   let onStatusChange = () => {};
+
+  function getNativePlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.OrderAlarmNative) || null;
+  }
+
+  function isNativeAndroid() {
+    return !!getNativePlugin();
+  }
+
+  function syncNativeAlarms() {
+    const plugin = getNativePlugin();
+    if (!plugin) return;
+    const dates = getAllOrderDatesProvider();
+    plugin.syncOrderDates({ dates, enabled: isEnabled() }).catch(() => {});
+  }
 
   function getTodayISO() {
     const d = new Date();
@@ -47,6 +63,7 @@
   function setEnabled(val) {
     localStorage.setItem(LS_ENABLED, val ? 'true' : 'false');
     if (val) unlockAudio();
+    syncNativeAlarms();
     onStatusChange();
   }
 
@@ -208,6 +225,10 @@
     if (!activeAlarm) return;
     if (!activeAlarm.isTest) {
       markSlotDismissed(activeAlarm.dateISO, activeAlarm.slotId);
+    }
+    const plugin = getNativePlugin();
+    if (plugin) {
+      plugin.stopAlarm().catch(() => {});
     }
     clearRingTimers();
     activeAlarm = null;
@@ -446,8 +467,24 @@
     URL.revokeObjectURL(url);
   }
 
+  function checkPendingNativeAlarm() {
+    const plugin = getNativePlugin();
+    if (!plugin) return;
+    plugin.getPendingAlarmTrigger().then((res) => {
+      if (res && res.hasPending && !activeAlarm) {
+        triggerAlarm(
+          res.dateISO || getTodayISO(),
+          res.slotId || '04:10',
+          res.slotLabel || 'Daily Orders Alarm',
+          res.slotId === 'TEST'
+        );
+      }
+    }).catch(() => {});
+  }
+
   function init(opts = {}) {
     if (typeof opts.getOrdersForDate === 'function') getOrdersProvider = opts.getOrdersForDate;
+    if (typeof opts.getAllOrderDates === 'function') getAllOrderDatesProvider = opts.getAllOrderDates;
     if (typeof opts.onStatusChange === 'function') onStatusChange = opts.onStatusChange;
 
     // Unlock audio on first user interaction so scheduled alarms can play sound
@@ -459,12 +496,16 @@
     document.addEventListener('pointerdown', prime, { once: true });
     document.addEventListener('keydown', prime, { once: true });
 
-    // Re-acquire wake lock when returning to tab if previously active
+    // Re-check alarms & pending native alarm trigger when returning to app
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        checkPendingNativeAlarm();
         checkScheduledAlarms();
       }
     });
+
+    syncNativeAlarms();
+    checkPendingNativeAlarm();
 
     if (checkTimer) clearInterval(checkTimer);
     checkTimer = setInterval(checkScheduledAlarms, 15000);
@@ -476,13 +517,22 @@
     init,
     isEnabled,
     setEnabled,
+    isNativeAndroid,
+    syncNativeAlarms,
     unlockAudio,
     isWakeLockActive,
     requestWakeLock,
     releaseWakeLock,
     isActive: () => !!activeAlarm,
     isRinging: () => !!(activeAlarm && activeAlarm.ringing),
-    testNow: (dateISO) => triggerAlarm(dateISO || getTodayISO(), 'TEST', 'Test Alarm (04:10 / 07:10 AM)', true),
+    testNow: (dateISO) => {
+      const target = dateISO || getTodayISO();
+      const plugin = getNativePlugin();
+      if (plugin) {
+        plugin.testNativeAlarm({ dateISO: target }).catch(() => {});
+      }
+      triggerAlarm(target, 'TEST', 'Test Alarm (04:10 / 07:10 AM)', true);
+    },
     dismiss: dismissActiveAlarm,
     exportCalendarReminderIcs,
   };
