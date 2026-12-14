@@ -2886,6 +2886,110 @@
 
     // Handle QR Code deep-link (?order=ORD-xxxx) on startup
     handleUrlOrderDeepLink();
+
+    // Daily Order Alarm Engine (04:10 AM & 07:10 AM)
+    const bellBtn = document.getElementById('btn-alarm-bell');
+    if (window.OrderAlarm) {
+      window.OrderAlarm.init({
+        getOrdersForDate: (iso) => getFilteredOrdersForDate(iso),
+        onStatusChange: updateAlarmBellUI,
+      });
+      updateAlarmBellUI();
+      if (bellBtn) bellBtn.addEventListener('click', openAlarmSettingsModal);
+    }
+  }
+
+  function updateAlarmBellUI() {
+    const bellBtn = document.getElementById('btn-alarm-bell');
+    if (!bellBtn || !window.OrderAlarm) return;
+    bellBtn.classList.toggle('off', !window.OrderAlarm.isEnabled());
+    bellBtn.classList.toggle('ringing', window.OrderAlarm.isRinging());
+  }
+
+  function openAlarmSettingsModal() {
+    if (!window.OrderAlarm) return;
+    const enabled = window.OrderAlarm.isEnabled();
+    const wakeActive = window.OrderAlarm.isWakeLockActive();
+    const todayISO = getTodayISO(0);
+    const tomorrowISO = getTodayISO(1);
+    const todayCount = getFilteredOrdersForDate(todayISO).length;
+    const tomorrowCount = getFilteredOrdersForDate(tomorrowISO).length;
+    const icsTargetDate = tomorrowCount > 0 ? tomorrowISO : todayISO;
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Daily Order Alarms</h2>
+          <div style="font-size:11px;color:var(--text-muted);">Auto-rings at 4:10 AM &amp; 7:10 AM on order days</div>
+        </div>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+
+      <div class="alarm-toggle-row">
+        <div>
+          <div style="font-size:14px;font-weight:700;">4:10 AM &amp; 7:10 AM Alarms</div>
+          <div style="font-size:11px;color:var(--text-muted);">Repeats every 10 min until stopped</div>
+        </div>
+        <button type="button" id="alarm-toggle-enabled" class="pill-btn ${enabled ? 'active' : ''}">${enabled ? 'ON' : 'OFF'}</button>
+      </div>
+
+      <div class="alarm-toggle-row">
+        <div>
+          <div style="font-size:14px;font-weight:700;">Keep Screen Awake (Standby)</div>
+          <div style="font-size:11px;color:var(--text-muted);">For shop phone/tablet plugged in overnight</div>
+        </div>
+        <button type="button" id="alarm-toggle-wakelock" class="pill-btn ${wakeActive ? 'active' : ''}">${wakeActive ? 'ON' : 'OFF'}</button>
+      </div>
+
+      <div style="font-size:12px;background:var(--brand-green-soft);color:var(--brand-green);padding:10px 12px;border-radius:10px;font-weight:600;line-height:1.45;">
+        Today (${escapeHtml(formatShortDate(todayISO))}): <strong>${todayCount} order(s)</strong><br/>
+        Tomorrow (${escapeHtml(formatShortDate(tomorrowISO))}): <strong>${tomorrowCount} order(s)</strong> ${tomorrowCount > 0 ? '— 4:10 AM & 7:10 AM armed!' : '— No alarm needed yet'}
+      </div>
+
+      <div class="modal-btn-stack">
+        <button type="button" class="btn-amber" id="btn-test-alarm-now">Test Alarm Now (Ring + Show Orders)</button>
+        <button type="button" class="btn-outline" id="btn-export-ics-alarm">Add Phone Calendar Alert (.ics) — ${escapeHtml(formatShortDate(icsTargetDate))}</button>
+      </div>
+
+      <div style="font-size:11px;color:var(--text-muted);line-height:1.45;">
+        <strong>Tip:</strong> For automatic ringing at 4:10 AM inside the browser, keep the shop phone plugged in with <strong>Standby</strong> ON. If the phone will be locked/closed, tap <strong>Add Phone Calendar Alert (.ics)</strong> so your phone's native alarm alerts you at 4:10 &amp; 7:10 AM.
+      </div>
+    `);
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    sheet.querySelector('#alarm-toggle-enabled').addEventListener('click', () => {
+      const next = !window.OrderAlarm.isEnabled();
+      window.OrderAlarm.setEnabled(next);
+      if (next && 'Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      openAlarmSettingsModal();
+      showToast(next ? 'Daily 4:10 AM & 7:10 AM alarms ON' : 'Daily alarms OFF');
+    });
+
+    sheet.querySelector('#alarm-toggle-wakelock').addEventListener('click', async () => {
+      if (window.OrderAlarm.isWakeLockActive()) {
+        await window.OrderAlarm.releaseWakeLock();
+        showToast('Screen Wake Lock OFF');
+      } else {
+        const ok = await window.OrderAlarm.requestWakeLock();
+        showToast(ok ? 'Screen Wake Lock ON (Standby active)' : 'Wake Lock not supported on this browser');
+      }
+      openAlarmSettingsModal();
+    });
+
+    sheet.querySelector('#btn-test-alarm-now').addEventListener('click', () => {
+      window.OrderAlarm.unlockAudio();
+      closeModal();
+      const target = todayCount > 0 ? todayISO : (tomorrowCount > 0 ? tomorrowISO : state.selectedDate);
+      window.OrderAlarm.testNow(target);
+    });
+
+    sheet.querySelector('#btn-export-ics-alarm').addEventListener('click', () => {
+      window.OrderAlarm.exportCalendarReminderIcs(icsTargetDate);
+      showToast(`Downloaded 4:10 & 7:10 AM calendar alerts for ${formatShortDate(icsTargetDate)}`);
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);
