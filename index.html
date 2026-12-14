@@ -8,6 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Brumby's Orders" />
   <title>Brumby's Bakery — Customer Order Manager</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -20,9 +23,12 @@
   <div class="app-shell">
     <!-- Top Sticky App Header -->
     <header class="app-header">
-      <div class="header-left">
-        <span class="header-eyebrow">BRUMBY'S BAKERY</span>
-        <h1 class="header-title" id="header-title">New Customer Order</h1>
+      <div class="header-brand">
+        <img src="icons/icon-192.png" alt="Brumby's Orders Logo" class="header-logo-img" />
+        <div class="header-left">
+          <span class="header-eyebrow">BRUMBY'S BAKERY</span>
+          <h1 class="header-title" id="header-title">New Customer Order</h1>
+        </div>
       </div>
       <div class="header-right-group">
         <button type="button" id="btn-alarm-bell" class="header-bell-btn" aria-label="Daily Order Alarms (4:10 AM & 7:10 AM)" title="Daily Order Alarms (4:10 AM & 7:10 AM)">

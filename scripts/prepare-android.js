@@ -77,3 +77,30 @@ if (!manifest.includes('android:name=".AlarmRingerService"')) {
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 console.log('Patched AndroidManifest.xml successfully.');
+
+// 3. Replace default Capacitor Android launcher icons with custom Brumby's Orders 3D logo
+const resDir = path.join(root, 'android', 'app', 'src', 'main', 'res');
+const srcAndroidIcons = path.join(root, 'icons', 'android');
+if (fs.existsSync(srcAndroidIcons)) {
+  for (const d of ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi']) {
+    const sDir = path.join(srcAndroidIcons, d);
+    const dDir = path.join(resDir, d);
+    if (!fs.existsSync(sDir)) continue;
+    fs.mkdirSync(dDir, { recursive: true });
+    for (const f of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+      const sp = path.join(sDir, f);
+      if (fs.existsSync(sp)) {
+        fs.copyFileSync(sp, path.join(dDir, f));
+      }
+    }
+  }
+  // Set adaptive icon background color to matching deep heritage forest green (#163D2B)
+  const bgColorPath = path.join(resDir, 'values', 'ic_launcher_background.xml');
+  fs.mkdirSync(path.join(resDir, 'values'), { recursive: true });
+  fs.writeFileSync(
+    bgColorPath,
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#163D2B</color>\n</resources>\n',
+    'utf8'
+  );
+  console.log('Replaced Android launcher icons with Brumby\'s Orders 3D logo.');
+}
