@@ -43,11 +43,36 @@
     return !!getNativePlugin();
   }
 
+  function addDaysISO(dateISO, days) {
+    if (!dateISO || !dateISO.includes('-')) return getTodayISO();
+    const [y, m, d] = dateISO.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  function buildOrderSummaryLine(orders) {
+    if (!orders || orders.length === 0) return '';
+    const totalQty = orders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
+    const preview = orders
+      .slice(0, 3)
+      .map(o => `${formatTime12h(o.deliveryTime)} ${o.customerName || 'Customer'}`)
+      .join(', ');
+    const more = orders.length > 3 ? ` +${orders.length - 3} more` : '';
+    return `${orders.length} order(s) (${totalQty} items) — ${preview}${more}`;
+  }
+
   function syncNativeAlarms() {
     const plugin = getNativePlugin();
     if (!plugin) return;
     const dates = getAllOrderDatesProvider();
-    plugin.syncOrderDates({ dates, enabled: isEnabled() }).catch(() => {});
+    const summaries = {};
+    for (const d of dates) {
+      const list = getOrdersProvider(d);
+      if (list && list.length > 0) {
+        summaries[d] = buildOrderSummaryLine(list);
+      }
+    }
+    plugin.syncOrderDates({ dates, enabled: isEnabled(), summaries }).catch(() => {});
   }
 
   function getTodayISO() {
@@ -209,10 +234,15 @@
     };
 
     // Optional Web Notification if permission granted
+    const tomorrowISO = addDaysISO(dateISO, 1);
+    const tomorrowOrders = getOrdersProvider(tomorrowISO);
     if ('Notification' in window && Notification.permission === 'granted') {
       try {
+        const nextLine = tomorrowOrders.length > 0
+          ? ` | Tomorrow (${tomorrowISO}): ${tomorrowOrders.length} order(s)`
+          : '';
         new Notification(`Brumby's Orders Alarm (${slotLabel})`, {
-          body: `${orders.length} order(s) scheduled for ${dateISO}. Tap to view.`,
+          body: `Today (${dateISO}): ${orders.length} order(s)${nextLine}. Tap to view.`,
           requireInteraction: true,
         });
       } catch {}
@@ -265,6 +295,23 @@
     return `${it.quantity}× ${it.productName}${o}${u}`;
   }
 
+  function renderAlarmOrderCardsHtml(orderList) {
+    return orderList.map(o => `
+      <div class="alarm-order-card">
+        <div class="alarm-order-top">
+          <span class="order-id-badge">${escapeHtml(o.orderNo)}</span>
+          <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
+          <span class="pay-badge ${o.paid ? 'paid' : 'unpaid'}">${o.paid ? 'Paid' : 'Not Paid'}</span>
+        </div>
+        <div style="font-weight:700;font-size:14px;margin:4px 0;">${escapeHtml(o.customerName)} · ${escapeHtml(o.phone)}</div>
+        <ul class="alarm-items-ul">
+          ${(o.items || []).map(it => `<li>${escapeHtml(formatItemLine(it))}</li>`).join('')}
+        </ul>
+        ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
+      </div>
+    `).join('');
+  }
+
   function renderAlarmOverlay() {
     const overlay = document.getElementById('alarm-overlay');
     if (!overlay || !activeAlarm) return;
@@ -272,9 +319,22 @@
     const orders = getOrdersProvider(activeAlarm.dateISO);
     const totalQty = orders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
 
+    const tomorrowISO = addDaysISO(activeAlarm.dateISO, 1);
+    const tomorrowOrders = getOrdersProvider(tomorrowISO);
+    const tomorrowQty = tomorrowOrders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
+
     let listHtml = '';
-    if (orders.length === 0) {
-      listHtml = `<div class="alarm-empty">Test Alarm — No orders scheduled for ${escapeHtml(activeAlarm.dateISO)} yet.</div>`;
+    if (activeAlarm.viewMode === 'tomorrow') {
+      if (tomorrowOrders.length === 0) {
+        listHtml = `<div class="alarm-empty">No orders scheduled for tomorrow (${escapeHtml(tomorrowISO)}).</div>`;
+      } else {
+        listHtml = `
+          <div class="alarm-day-divider">TOMORROW · ${escapeHtml(tomorrowISO)} (${tomorrowOrders.length} orders · ${tomorrowQty} items)</div>
+          ${renderAlarmOrderCardsHtml(tomorrowOrders)}
+        `;
+      }
+    } else if (orders.length === 0 && tomorrowOrders.length === 0) {
+      listHtml = `<div class="alarm-empty">Test Alarm — No orders scheduled for ${escapeHtml(activeAlarm.dateISO)} or ${escapeHtml(tomorrowISO)} yet.</div>`;
     } else if (activeAlarm.viewMode === 'baker') {
       const map = new Map();
       for (const o of orders) {
@@ -293,7 +353,9 @@
         }
       }
       const rows = Array.from(map.values()).sort((a, b) => b.total - a.total);
-      listHtml = `
+      listHtml = rows.length === 0
+        ? `<div class="alarm-empty">No items scheduled for today (${escapeHtml(activeAlarm.dateISO)}).</div>`
+        : `
         <div class="alarm-baker-table">
           <div class="alarm-baker-head">
             <span>Product</span><span>&lt;11</span><span>&ge;11</span><span>Tot</span>
@@ -309,25 +371,22 @@
         </div>
       `;
     } else {
-      listHtml = orders.map(o => `
-        <div class="alarm-order-card">
-          <div class="alarm-order-top">
-            <span class="order-id-badge">${escapeHtml(o.orderNo)}</span>
-            <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
-            <span class="pay-badge ${o.paid ? 'paid' : 'unpaid'}">${o.paid ? 'Paid' : 'Not Paid'}</span>
-          </div>
-          <div style="font-weight:700;font-size:14px;margin:4px 0;">${escapeHtml(o.customerName)} · ${escapeHtml(o.phone)}</div>
-          <ul class="alarm-items-ul">
-            ${(o.items || []).map(it => `<li>${escapeHtml(formatItemLine(it))}</li>`).join('')}
-          </ul>
-          ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
-        </div>
-      `).join('');
+      const todayPart = orders.length > 0
+        ? `<div class="alarm-day-divider">TODAY · ${escapeHtml(activeAlarm.dateISO)} (${orders.length} orders · ${totalQty} items)</div>${renderAlarmOrderCardsHtml(orders)}`
+        : `<div class="alarm-empty" style="margin-bottom:10px;">No orders scheduled for today (${escapeHtml(activeAlarm.dateISO)}).</div>`;
+      const tomorrowPart = tomorrowOrders.length > 0
+        ? `<div class="alarm-day-divider tomorrow">TOMORROW · ${escapeHtml(tomorrowISO)} (${tomorrowOrders.length} orders · ${tomorrowQty} items)</div>${renderAlarmOrderCardsHtml(tomorrowOrders)}`
+        : '';
+      listHtml = todayPart + tomorrowPart;
     }
 
     const stateText = activeAlarm.ringing
       ? `RINGING (Burst #${activeAlarm.burstCount}) — Auto-repeats every 10 min until stopped`
       : `Paused — Ringing again in 10:00`;
+
+    const summaryText = tomorrowOrders.length > 0
+      ? `Today: ${orders.length} order(s) (${totalQty} items) · Tomorrow: ${tomorrowOrders.length} order(s) (${tomorrowQty} items)`
+      : `Today: ${orders.length} order(s) · ${totalQty} items`;
 
     overlay.innerHTML = `
       <div class="alarm-screen ${activeAlarm.ringing ? 'is-ringing' : ''}">
@@ -335,13 +394,14 @@
           <div class="alarm-bell-pulse">🔔</div>
           <div class="alarm-heading">DAILY ORDERS ALARM</div>
           <div class="alarm-sub">${escapeHtml(activeAlarm.slotLabel)} · ${escapeHtml(activeAlarm.dateISO)}</div>
-          <div class="alarm-summary-pill">${orders.length} order(s) · ${totalQty} items today</div>
+          <div class="alarm-summary-pill">${escapeHtml(summaryText)}</div>
           <div class="alarm-state-banner" id="alarm-state-banner">${escapeHtml(stateText)}</div>
         </div>
 
         <div class="segmented-toggle" style="margin:0 14px;">
-          <button type="button" class="seg-btn ${activeAlarm.viewMode === 'orders' ? 'active' : ''}" data-alarm-view="orders">Orders List (${orders.length})</button>
+          <button type="button" class="seg-btn ${activeAlarm.viewMode === 'orders' ? 'active' : ''}" data-alarm-view="orders">Today (${orders.length})</button>
           <button type="button" class="seg-btn ${activeAlarm.viewMode === 'baker' ? 'active' : ''}" data-alarm-view="baker">Baker Totals</button>
+          ${tomorrowOrders.length > 0 ? `<button type="button" class="seg-btn ${activeAlarm.viewMode === 'tomorrow' ? 'active' : ''}" data-alarm-view="tomorrow">Tomorrow (${tomorrowOrders.length})</button>` : ''}
         </div>
 
         <div class="alarm-orders-scroll">${listHtml}</div>
@@ -501,8 +561,19 @@
       if (document.visibilityState === 'visible') {
         checkPendingNativeAlarm();
         checkScheduledAlarms();
+        onStatusChange();
       }
     });
+    window.addEventListener('focus', () => {
+      checkPendingNativeAlarm();
+      checkScheduledAlarms();
+      onStatusChange();
+    });
+
+    const nativePlugin = getNativePlugin();
+    if (nativePlugin && typeof nativePlugin.requestNotificationPermission === 'function') {
+      nativePlugin.requestNotificationPermission().catch(() => {});
+    }
 
     syncNativeAlarms();
     checkPendingNativeAlarm();

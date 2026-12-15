@@ -454,6 +454,9 @@
     if (window.OrderAlarm && typeof window.OrderAlarm.syncNativeAlarms === 'function') {
       window.OrderAlarm.syncNativeAlarms();
     }
+    if (typeof renderHomeOrdersBanner === 'function') {
+      renderHomeOrdersBanner();
+    }
     updateHeaderAndBadges();
   }
 
@@ -2896,11 +2899,94 @@
       window.OrderAlarm.init({
         getOrdersForDate: (iso) => getFilteredOrdersForDate(iso),
         getAllOrderDates: () => Array.from(new Set(state.orders.map(o => o.deliveryDate).filter(Boolean))),
-        onStatusChange: updateAlarmBellUI,
+        onStatusChange: () => {
+          updateAlarmBellUI();
+          renderHomeOrdersBanner();
+        },
       });
       updateAlarmBellUI();
       if (bellBtn) bellBtn.addEventListener('click', openAlarmSettingsModal);
     }
+    renderHomeOrdersBanner();
+  }
+
+  function renderHomeOrdersBanner() {
+    const banner = document.getElementById('home-orders-banner');
+    if (!banner) return;
+
+    const todayISO = getTodayISO(0);
+    const tomorrowISO = getTodayISO(1);
+    const todayOrders = getFilteredOrdersForDate(todayISO);
+    const tomorrowOrders = getFilteredOrdersForDate(tomorrowISO);
+
+    if (todayOrders.length === 0 && tomorrowOrders.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+
+    const fmtShortDate = (iso) => {
+      if (!iso || !iso.includes('-')) return iso || '';
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' });
+    };
+
+    const fmtPreview = (list) => {
+      if (!list.length) return '';
+      const txt = list
+        .slice(0, 3)
+        .map(o => `${formatTime12h(o.deliveryTime)} ${o.customerName}`)
+        .join(' · ');
+      return list.length > 3 ? `${txt} +${list.length - 3} more` : txt;
+    };
+
+    const todayQty = todayOrders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
+    const tomorrowQty = tomorrowOrders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
+    const isRinging = !!(window.OrderAlarm && window.OrderAlarm.isRinging && window.OrderAlarm.isRinging());
+
+    let rowsHtml = '';
+    if (todayOrders.length > 0) {
+      rowsHtml += `
+        <div class="home-banner-row">
+          <div class="home-banner-row-info">
+            <div class="home-banner-day">TODAY (${escapeHtml(fmtShortDate(todayISO))}) — ${todayOrders.length} order(s) · ${todayQty} items</div>
+            <div class="home-banner-preview">${escapeHtml(fmtPreview(todayOrders))}</div>
+          </div>
+          <button type="button" class="home-banner-btn" data-jump-date="${escapeHtml(todayISO)}">View →</button>
+        </div>
+      `;
+    }
+    if (tomorrowOrders.length > 0) {
+      rowsHtml += `
+        <div class="home-banner-row tomorrow">
+          <div class="home-banner-row-info">
+            <div class="home-banner-day">TOMORROW (${escapeHtml(fmtShortDate(tomorrowISO))}) — ${tomorrowOrders.length} order(s) · ${tomorrowQty} items</div>
+            <div class="home-banner-preview">${escapeHtml(fmtPreview(tomorrowOrders))}</div>
+          </div>
+          <button type="button" class="home-banner-btn" data-jump-date="${escapeHtml(tomorrowISO)}">View →</button>
+        </div>
+      `;
+    }
+
+    banner.className = `home-orders-banner${isRinging ? ' alarm-highlight' : ''}`;
+    banner.innerHTML = `
+      <div class="home-banner-head">
+        <div class="home-banner-title">
+          <span>🔔</span>
+          <span>${isRinging ? 'ALARM ACTIVE — UPCOMING BAKERY ORDERS' : 'UPCOMING BAKERY ORDERS'}</span>
+        </div>
+      </div>
+      <div class="home-banner-rows">${rowsHtml}</div>
+    `;
+
+    banner.querySelectorAll('[data-jump-date]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.selectedDate = btn.dataset.jumpDate;
+        const dateInput = document.getElementById('orders-date-picker');
+        if (dateInput) dateInput.value = state.selectedDate;
+        switchTab('orders');
+      });
+    });
   }
 
   function updateAlarmBellUI() {

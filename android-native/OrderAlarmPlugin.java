@@ -1,11 +1,15 @@
 package au.com.brumbys.pakenham.orders;
 
+import android.Manifest;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
+
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -13,6 +17,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONException;
 
@@ -20,20 +26,58 @@ import java.util.Calendar;
 import java.util.HashSet;
 import java.util.Set;
 
-@CapacitorPlugin(name = "OrderAlarmNative")
+@CapacitorPlugin(
+    name = "OrderAlarmNative",
+    permissions = {
+        @Permission(
+            alias = "notifications",
+            strings = { Manifest.permission.POST_NOTIFICATIONS }
+        )
+    }
+)
 public class OrderAlarmPlugin extends Plugin {
     public static final String PREFS_NAME = "brumbys_alarm_prefs";
     public static final String KEY_DATES = "scheduled_dates";
     public static final String KEY_ENABLED = "alarm_enabled";
+    public static final String KEY_SUMMARIES_JSON = "order_summaries_json";
     public static final String KEY_PENDING_DATE = "pending_alarm_date";
     public static final String KEY_PENDING_SLOT = "pending_alarm_slot";
     public static final String KEY_PENDING_LABEL = "pending_alarm_label";
     public static final int SNOOZE_REQ_CODE = 990011;
 
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                getContext(),
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    @PluginMethod
+    public void requestNotificationPermission(PluginCall call) {
+        if (hasNotificationPermission()) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationPermCallback");
+    }
+
+    @PermissionCallback
+    private void notificationPermCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", hasNotificationPermission());
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void syncOrderDates(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
         JSArray datesArr = call.getArray("dates");
+        JSObject summariesObj = call.getObject("summaries");
         Set<String> dateSet = new HashSet<>();
         if (datesArr != null) {
             for (int i = 0; i < datesArr.length(); i++) {
@@ -51,10 +95,13 @@ public class OrderAlarmPlugin extends Plugin {
         Set<String> oldDates = prefs.getStringSet(KEY_DATES, new HashSet<>());
         cancelAlarmsForDates(ctx, oldDates);
 
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
             .putBoolean(KEY_ENABLED, enabled)
-            .putStringSet(KEY_DATES, dateSet)
-            .apply();
+            .putStringSet(KEY_DATES, dateSet);
+        if (summariesObj != null) {
+            editor.putString(KEY_SUMMARIES_JSON, summariesObj.toString());
+        }
+        editor.apply();
 
         int scheduledCount = 0;
         if (enabled) {
@@ -64,6 +111,7 @@ public class OrderAlarmPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("scheduledCount", scheduledCount);
         ret.put("enabled", enabled);
+        ret.put("notificationGranted", hasNotificationPermission());
         call.resolve(ret);
     }
 

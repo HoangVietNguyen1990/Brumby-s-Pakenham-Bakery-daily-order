@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
@@ -21,6 +22,11 @@ import android.os.Vibrator;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+
+import org.json.JSONObject;
+
+import java.util.Calendar;
+import java.util.Locale;
 
 public class AlarmRingerService extends Service {
     public static final String ACTION_START = "au.com.brumbys.ALARM_START";
@@ -151,9 +157,28 @@ public class AlarmRingerService extends Service {
         OrderAlarmPlugin.scheduleExactAlarmClock(this, am, System.currentTimeMillis() + SNOOZE_MS, pi);
     }
 
+    private String getNextDayISO(String dateISO) {
+        if (dateISO == null || !dateISO.matches("\\d{4}-\\d{2}-\\d{2}")) return "";
+        try {
+            String[] p = dateISO.split("-");
+            Calendar c = Calendar.getInstance();
+            c.set(Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, Integer.parseInt(p[2]), 12, 0, 0);
+            c.add(Calendar.DAY_OF_MONTH, 1);
+            return String.format(
+                Locale.US,
+                "%04d-%02d-%02d",
+                c.get(Calendar.YEAR),
+                c.get(Calendar.MONTH) + 1,
+                c.get(Calendar.DAY_OF_MONTH)
+            );
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private Notification buildFullScreenNotification(String dateISO, String slotId, String slotLabel, int burstCount) {
         Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         openIntent.putExtra("fromAlarm", true);
         openIntent.putExtra("dateISO", dateISO);
         openIntent.putExtra("slotId", slotId);
@@ -168,15 +193,45 @@ public class AlarmRingerService extends Service {
             this, 1002, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String title = "Brumby's Daily Orders (" + (slotLabel != null ? slotLabel : "Alarm") + ")";
-        String text = "Burst #" + burstCount + " — Tap to view today's orders or Stop Alarm.";
+        String todaySummary = "";
+        String tomorrowSummary = "";
+        String tomorrowISO = getNextDayISO(dateISO);
+        try {
+            SharedPreferences prefs = getSharedPreferences(OrderAlarmPlugin.PREFS_NAME, Context.MODE_PRIVATE);
+            String jsonStr = prefs.getString(OrderAlarmPlugin.KEY_SUMMARIES_JSON, "{}");
+            JSONObject map = new JSONObject(jsonStr);
+            if (dateISO != null && map.has(dateISO)) {
+                todaySummary = map.optString(dateISO, "");
+            }
+            if (!tomorrowISO.isEmpty() && map.has(tomorrowISO)) {
+                tomorrowSummary = map.optString(tomorrowISO, "");
+            }
+        } catch (Exception ignored) {}
+
+        String title = "Brumby's Orders Alarm (" + (slotLabel != null ? slotLabel : "Daily") + ")";
+        String shortText = !todaySummary.isEmpty()
+            ? "Today: " + todaySummary
+            : "Burst #" + burstCount + " — Tap to view today's & tomorrow's orders.";
+
+        StringBuilder bigText = new StringBuilder();
+        if (!todaySummary.isEmpty()) {
+            bigText.append("TODAY (").append(dateISO).append("): ").append(todaySummary);
+        } else {
+            bigText.append("TODAY (").append(dateISO != null ? dateISO : "Today").append("): Tap to check orders");
+        }
+        if (!tomorrowSummary.isEmpty()) {
+            bigText.append("\nTOMORROW (").append(tomorrowISO).append("): ").append(tomorrowSummary);
+        }
+        bigText.append("\n(Burst #").append(burstCount).append(" — Tap to open orders or Stop Alarm)");
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(shortText)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText.toString()))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
