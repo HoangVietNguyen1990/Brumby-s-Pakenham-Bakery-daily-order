@@ -14,10 +14,16 @@
 
   let btClient = null;
 
+  const LIVE_WEB_URL = 'https://hoangvietnguyen1990.github.io/Brumby-s-Pakenham-Bakery-daily-order/';
+
   function buildOrderDeepLink(orderNo) {
-    const base = window.location.origin && window.location.origin !== 'null'
-      ? `${window.location.origin}${window.location.pathname}`
-      : 'https://hoangvietnguyen1990.github.io/Brumby-s-Pakenham-Bakery-daily-order/';
+    const origin = window.location.origin || '';
+    const isLocalOrNative =
+      !origin ||
+      origin === 'null' ||
+      /^(capacitor|file):/i.test(origin) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    const base = isLocalOrNative ? LIVE_WEB_URL : `${origin}${window.location.pathname}`;
     return `${base}?order=${encodeURIComponent(orderNo)}`;
   }
 
@@ -302,16 +308,188 @@
     btClient = null;
   }
 
+  function getNativeBlePlugin() {
+    try {
+      if (
+        window.Capacitor &&
+        typeof window.Capacitor.isNativePlatform === 'function' &&
+        window.Capacitor.isNativePlatform() &&
+        window.Capacitor.Plugins &&
+        window.Capacitor.Plugins.NiimbotBle
+      ) {
+        return window.Capacitor.Plugins.NiimbotBle;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function uint8ToBase64(u8) {
+    let bin = '';
+    for (let i = 0; i < u8.length; i++) {
+      bin += String.fromCharCode(u8[i]);
+    }
+    return btoa(bin);
+  }
+
+  function base64ToUint8(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+
+  function createCapacitorNiimbotClient(nativeBle) {
+    const BaseClient = window.niimbluelib.NiimbotAbstractClient;
+    class CapacitorNiimbotClient extends BaseClient {
+      constructor() {
+        super();
+        this._connected = false;
+        this._dataHandle = null;
+        this._discHandle = null;
+      }
+
+      getType() {
+        return 'bluetooth';
+      }
+
+      isConnected() {
+        return this._connected;
+      }
+
+      async _removeListeners() {
+        try {
+          if (this._dataHandle && typeof this._dataHandle.remove === 'function') {
+            await this._dataHandle.remove();
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          if (this._discHandle && typeof this._discHandle.remove === 'function') {
+            await this._discHandle.remove();
+          }
+        } catch {
+          // ignore
+        }
+        this._dataHandle = null;
+        this._discHandle = null;
+      }
+
+      async connect() {
+        await this.disconnect();
+
+        this._dataHandle = await nativeBle.addListener('bleData', (ev) => {
+          if (ev && ev.base64) {
+            this.processRawPacket(base64ToUint8(ev.base64));
+          }
+        });
+
+        this._discHandle = await nativeBle.addListener('bleDisconnect', () => {
+          this._connected = false;
+          this._removeListeners();
+          if (window.niimbluelib.DisconnectEvent) {
+            this.emit('disconnect', new window.niimbluelib.DisconnectEvent());
+          }
+        });
+
+        let res;
+        try {
+          res = await nativeBle.connect();
+        } catch (err) {
+          await this._removeListeners();
+          throw err;
+        }
+
+        this._connected = true;
+        await this.negotiateAndGetPrinterInfo(() => this.disconnect());
+
+        const info = {
+          deviceName: (res && res.deviceName) || 'Niimbot B1',
+          result: (this.printerInfo && this.printerInfo.connectResult) || 90,
+        };
+        if (window.niimbluelib.ConnectEvent) {
+          this.emit('connect', new window.niimbluelib.ConnectEvent(info));
+        }
+        return info;
+      }
+
+      async disconnect() {
+        try {
+          if (typeof this.stopHeartbeat === 'function') this.stopHeartbeat();
+          if (typeof this.waitPacketExchangesFinish === 'function') {
+            await this.waitPacketExchangesFinish();
+          }
+        } catch {
+          // ignore
+        }
+        this._connected = false;
+        await this._removeListeners();
+        try {
+          await nativeBle.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+
+      async sendRaw(data, force) {
+        const run = async () => {
+          if (!this._connected) throw new Error('Channel is closed');
+          if (this.packetIntervalMs > 0) {
+            await new Promise((r) => setTimeout(r, this.packetIntervalMs));
+          }
+          const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+          await nativeBle.writeNoResponse({ base64: uint8ToBase64(u8) });
+          if (window.niimbluelib.RawPacketSentEvent) {
+            this.emit('rawpacketsent', new window.niimbluelib.RawPacketSentEvent(u8));
+          }
+        };
+        return force ? run() : this.mutex.runExclusive(run);
+      }
+    }
+    return new CapacitorNiimbotClient();
+  }
+
   async function ensureBluetoothConnected(onStatus) {
+    if (typeof window.niimbluelib === 'undefined') {
+      throw new Error('Niimbot Bluetooth library is still loading. Check your internet connection and try again.');
+    }
+
+    const nativeBle = getNativeBlePlugin();
+    if (nativeBle) {
+      if (!btClient || btClient._isNative !== true) {
+        btClient = createCapacitorNiimbotClient(nativeBle);
+        btClient._isNative = true;
+      }
+
+      if (!btClient.isConnected()) {
+        if (onStatus) onStatus('Select your Niimbot B1 printer...');
+        try {
+          await btClient.connect();
+          if (typeof btClient.fetchPrinterInfo === 'function') {
+            await btClient.fetchPrinterInfo();
+          }
+        } catch (err) {
+          resetBluetoothClient();
+          const msg = err && err.message ? err.message : String(err || '');
+          if (/cancel/i.test(msg)) {
+            throw new Error('Bluetooth selection cancelled.');
+          }
+          throw new Error(`Android Bluetooth error: ${msg || 'Could not connect to Niimbot B1'}`);
+        }
+      }
+      return btClient;
+    }
+
     const browserWarn = detectUnsupportedBrowser();
     if (browserWarn) {
       throw new Error(browserWarn);
     }
     if (!navigator.bluetooth) {
       throw new Error('Web Bluetooth is not supported on this browser. Open in Google Chrome (Android/PC), Bluefy (iPhone), or tap "Save / Share Label PNG" to print via the NIIMBOT app.');
-    }
-    if (typeof window.niimbluelib === 'undefined') {
-      throw new Error('Niimbot Bluetooth library is still loading. Check your internet connection and try again.');
     }
 
     if (!btClient) {
