@@ -12,6 +12,7 @@ const files = [
   'products.js',
   'niimbot-label.js',
   'alarm.js',
+  'drive-sync.js',
   'app.js',
 ];
 

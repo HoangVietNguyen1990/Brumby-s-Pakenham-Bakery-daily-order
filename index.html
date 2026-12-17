@@ -289,8 +289,8 @@
 
         <!-- Database Overview Card -->
         <div class="card">
-          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.2.1</span></div>
-          <div class="db-filename">orders_database.xlsx</div>
+          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.3.0</span></div>
+          <div class="db-filename">Brumbys_Pakenham_Orders_DB</div>
           <div class="stats-grid-3">
             <div class="stat-box">
               <div class="stat-val" id="stat-total-orders">0</div>
@@ -307,30 +307,63 @@
           </div>
         </div>
 
-        <!-- Mobile Excel Sync Card -->
-        <div class="card">
-          <div class="card-eyebrow">MOBILE EXCEL SYNC</div>
-          <button type="button" id="btn-export-excel" class="btn-primary">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Export / Share orders_database.xlsx</span>
-          </button>
-
-          <button type="button" id="btn-import-excel" class="btn-outline">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Import Existing Excel Database (.xlsx)</span>
-          </button>
-          <input id="excel-file-input" type="file" accept=".xlsx,.xls" class="hidden" />
-
-          <div class="db-secondary-actions">
-            <button type="button" id="btn-backup-json" class="text-link">Full Backup (.json)</button>
-            <button type="button" id="btn-restore-json" class="text-link">Restore Backup</button>
-            <input id="json-backup-input" type="file" accept=".json,application/json" class="hidden" />
+        <!-- Primary Card: Google Drive Auto-Sync -->
+        <div class="card drive-sync-card">
+          <div class="card-eyebrow">GOOGLE DRIVE AUTO-SYNC</div>
+          <div id="drive-sync-status-row" class="drive-sync-status-row">
+            <span id="drive-sync-badge" class="drive-sync-badge setup">Setup Needed</span>
+            <span id="drive-sync-meta" class="drive-sync-meta">Connect your Google Drive Apps Script URL once</span>
           </div>
-          <div class="db-secondary-actions" style="margin-top:6px;">
-            <button type="button" id="btn-load-demo" class="text-link">Load Demo Orders</button>
-            <button type="button" id="btn-clear-orders" class="text-link-danger">Clear All Orders</button>
+
+          <button type="button" id="btn-drive-sync-now" class="btn-primary">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Sync with Google Drive Now</span>
+          </button>
+
+          <div class="drive-sync-links">
+            <a id="btn-open-drive-sheet" class="text-link hidden" href="#" target="_blank" rel="noopener">Open Google Sheet ↗</a>
+            <button type="button" id="btn-toggle-drive-config" class="text-link">Configure Sync URL ⚙</button>
+          </div>
+
+          <div id="drive-config-box" class="drive-config-box hidden">
+            <label for="drive-sync-url-input" style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Google Apps Script Web App URL</label>
+            <input id="drive-sync-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <button type="button" id="btn-save-drive-url" class="btn-primary" style="flex:1;padding:10px;">Save &amp; Connect</button>
+              <button type="button" id="btn-cancel-drive-url" class="btn-outline" style="padding:10px 14px;">Close</button>
+            </div>
           </div>
         </div>
+
+        <!-- Collapsible Offline Excel & JSON Backup (Advanced) -->
+        <details class="card offline-backup-details">
+          <summary class="offline-backup-summary">
+            <span>Offline Excel &amp; JSON Backup (Advanced)</span>
+            <span class="offline-backup-arrow">▸</span>
+          </summary>
+          <div class="offline-backup-body">
+            <button type="button" id="btn-export-excel" class="btn-outline">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export / Share orders_database.xlsx</span>
+            </button>
+
+            <button type="button" id="btn-import-excel" class="btn-outline" style="margin-top:8px;">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Import Existing Excel Database (.xlsx)</span>
+            </button>
+            <input id="excel-file-input" type="file" accept=".xlsx,.xls" class="hidden" />
+
+            <div class="db-secondary-actions" style="margin-top:10px;">
+              <button type="button" id="btn-backup-json" class="text-link">Full Backup (.json)</button>
+              <button type="button" id="btn-restore-json" class="text-link">Restore Backup</button>
+              <input id="json-backup-input" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+            <div class="db-secondary-actions" style="margin-top:6px;">
+              <button type="button" id="btn-load-demo" class="text-link">Load Demo Orders</button>
+              <button type="button" id="btn-clear-orders" class="text-link-danger">Clear All Orders</button>
+            </div>
+          </div>
+        </details>
       </section>
     </main>
 
@@ -375,6 +408,7 @@
   <script src="products.js"></script>
   <script src="niimbot-label.js"></script>
   <script src="alarm.js"></script>
+  <script src="drive-sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

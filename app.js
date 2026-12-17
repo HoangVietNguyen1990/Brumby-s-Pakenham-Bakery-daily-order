@@ -1124,6 +1124,7 @@
 
       state.orders.push(newOrder);
       persistOrders(true);
+      if (window.DriveSync) window.DriveSync.queueUpsert(newOrder);
 
       // Reset customer fields, Staff PIN & 4 rows
       custNameEl.value = '';
@@ -1470,6 +1471,7 @@
           if (!order.inPicking) {
             order.inPicking = true;
             persistOrders(true);
+            if (window.DriveSync) window.DriveSync.queueUpsert(order);
           }
           state.staffSubTab = 'picking';
           renderOrdersTab();
@@ -1490,6 +1492,7 @@
     if (nowReady) {
       order.inPicking = false;
       persistOrders(true);
+      if (window.DriveSync) window.DriveSync.queueUpsert(order);
       if (!wasReady) {
         state.staffSubTab = 'ready';
         showToast(`${orderNo} is 100% picked & Ready!`);
@@ -1497,6 +1500,7 @@
     } else {
       order.inPicking = true;
       persistOrders(true);
+      if (window.DriveSync) window.DriveSync.queueUpsert(order);
       if (wasReady) {
         state.staffSubTab = 'picking';
         showToast(`${orderNo} moved back to Picking`);
@@ -1577,6 +1581,7 @@
       btn.addEventListener('click', () => {
         order.paid = btn.dataset.popPaid === 'true';
         persistOrders(true);
+        if (window.DriveSync) window.DriveSync.queueUpsert(order);
         renderOrdersTab();
         openOrderPopup(orderNo);
         showToast(`${orderNo} marked ${order.paid ? 'PAID' : 'NOT PAID'}`);
@@ -1622,6 +1627,7 @@
     sheet.querySelector('#confirm-delete-order-btn').addEventListener('click', () => {
       state.orders = state.orders.filter(o => o.orderNo !== orderNo);
       persistOrders(true);
+      if (window.DriveSync) window.DriveSync.queueDelete(orderNo, 'Staff');
       closeModal();
       renderOrdersTab();
       showToast(`Deleted ${orderNo}`);
@@ -1814,6 +1820,7 @@
       order.totalQty = newItems.reduce((s, i) => s + i.quantity, 0);
 
       persistOrders(true);
+      if (window.DriveSync) window.DriveSync.queueUpsert(order);
       closeModal();
       renderOrdersTab();
       showToast(`Updated ${order.orderNo}`);
@@ -2505,7 +2512,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.2.1',
+      version: '1.3.0',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -3070,7 +3077,183 @@
       updateAlarmBellUI();
       if (bellBtn) bellBtn.addEventListener('click', openAlarmSettingsModal);
     }
+
+    // Google Drive Auto-Sync Engine
+    initDriveSyncUI();
     renderHomeOrdersBanner();
+  }
+
+  function mergeRemoteDriveOrders({ orders: remoteOrders, deletedOrderNos, pendingQueue }) {
+    const deletedSet = new Set(deletedOrderNos || []);
+    const pendingDeletes = (pendingQueue && pendingQueue.deletes) || {};
+    const pendingUpserts = (pendingQueue && pendingQueue.upserts) || {};
+
+    const mergedMap = new Map();
+    for (const ro of remoteOrders || []) {
+      if (!ro || !ro.orderNo) continue;
+      if (deletedSet.has(ro.orderNo) || pendingDeletes[ro.orderNo]) continue;
+      mergedMap.set(ro.orderNo, ro);
+    }
+    // Keep any still-pending local edits on top
+    for (const id of Object.keys(pendingUpserts)) {
+      if (!deletedSet.has(id) && !pendingDeletes[id]) {
+        mergedMap.set(id, pendingUpserts[id]);
+      }
+    }
+
+    state.orders = Array.from(mergedMap.values());
+
+    // Advance nextOrderSeq past the highest orderNo on Drive + deleted history
+    let maxSeq = state.nextOrderSeq - 1;
+    const scanIds = [...mergedMap.keys(), ...deletedSet];
+    for (const id of scanIds) {
+      const m = /^ORD-(\d+)$/i.exec(String(id || ''));
+      if (m) maxSeq = Math.max(maxSeq, parseInt(m[1], 10));
+    }
+    if (maxSeq >= state.nextOrderSeq) {
+      state.nextOrderSeq = maxSeq + 1;
+      localStorage.setItem(STORAGE_KEYS.NEXT_SEQ, String(state.nextOrderSeq));
+    }
+
+    persistOrders(false);
+    markSynced();
+    updateHeaderAndBadges();
+    renderOrdersTab();
+    renderDbTab();
+    renderHomeOrdersBanner();
+  }
+
+  function renderDriveSyncUI() {
+    if (!window.DriveSync) return;
+    const st = window.DriveSync.getStatus();
+    const badge = document.getElementById('drive-sync-badge');
+    const meta = document.getElementById('drive-sync-meta');
+    const btnSync = document.getElementById('btn-drive-sync-now');
+    const sheetLink = document.getElementById('btn-open-drive-sheet');
+
+    if (sheetLink) {
+      if (st.sheetUrl) {
+        sheetLink.href = st.sheetUrl;
+        sheetLink.classList.remove('hidden');
+      } else {
+        sheetLink.classList.add('hidden');
+      }
+    }
+    if (btnSync) {
+      btnSync.disabled = st.syncing;
+      const span = btnSync.querySelector('span');
+      if (span) span.textContent = st.syncing ? 'Syncing with Google Drive...' : 'Sync with Google Drive Now';
+    }
+    if (!badge || !meta) return;
+
+    if (!st.configured) {
+      badge.className = 'drive-sync-badge setup';
+      badge.textContent = 'Not Connected';
+      meta.textContent = 'Tap "Configure Sync URL" to link your Google Drive once';
+    } else if (st.syncing) {
+      badge.className = 'drive-sync-badge pending';
+      badge.textContent = 'Syncing...';
+      meta.textContent = st.pendingCount > 0 ? `Uploading ${st.pendingCount} change(s)...` : 'Checking Google Drive...';
+    } else if (st.lastError) {
+      badge.className = 'drive-sync-badge error';
+      badge.textContent = st.online ? 'Sync Error' : 'Offline';
+      meta.textContent = st.pendingCount > 0 ? `${st.pendingCount} queued · ${st.lastError}` : st.lastError;
+    } else if (st.pendingCount > 0) {
+      badge.className = 'drive-sync-badge pending';
+      badge.textContent = `Queued (${st.pendingCount})`;
+      meta.textContent = 'Waiting to upload to Google Drive...';
+    } else {
+      badge.className = 'drive-sync-badge synced';
+      badge.textContent = 'Auto-Synced';
+      if (st.lastSyncIso) {
+        const dt = new Date(st.lastSyncIso);
+        const hhmm = isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+        meta.textContent = hhmm ? `Last synced at ${hhmm}` : 'Up to date with Google Drive';
+      } else {
+        meta.textContent = 'Connected — tap Sync Now to initialize Drive database';
+      }
+    }
+  }
+
+  function initDriveSyncUI() {
+    if (!window.DriveSync) return;
+    window.DriveSync.init({
+      getLocalOrders: () => state.orders,
+      getLocalProducts: () => state.products,
+      onRemoteSync: mergeRemoteDriveOrders,
+      onStateChange: renderDriveSyncUI,
+    });
+
+    const btnSync = document.getElementById('btn-drive-sync-now');
+    const btnToggleCfg = document.getElementById('btn-toggle-drive-config');
+    const cfgBox = document.getElementById('drive-config-box');
+    const urlInput = document.getElementById('drive-sync-url-input');
+    const btnSaveUrl = document.getElementById('btn-save-drive-url');
+    const btnCancelUrl = document.getElementById('btn-cancel-drive-url');
+
+    if (btnSync) {
+      btnSync.addEventListener('click', async () => {
+        if (!window.DriveSync.isConfigured()) {
+          if (cfgBox) cfgBox.classList.remove('hidden');
+          if (urlInput) {
+            urlInput.value = window.DriveSync.getSyncUrl();
+            urlInput.focus();
+          }
+          showToast('Paste your Google Apps Script Web App URL first.');
+          return;
+        }
+        const res = await window.DriveSync.syncNow({
+          pushAllLocal: !window.DriveSync.getStatus().lastSyncIso && state.orders.length > 0,
+          includeProducts: true,
+        });
+        if (res && res.ok) {
+          showToast(`Synced ${state.orders.length} order(s) with Google Drive!`);
+        } else if (res && res.error) {
+          showToast(res.error);
+        }
+      });
+    }
+
+    if (btnToggleCfg && cfgBox) {
+      btnToggleCfg.addEventListener('click', () => {
+        const willShow = cfgBox.classList.contains('hidden');
+        cfgBox.classList.toggle('hidden');
+        if (willShow && urlInput) {
+          urlInput.value = window.DriveSync.getSyncUrl();
+          urlInput.focus();
+        }
+      });
+    }
+
+    if (btnCancelUrl && cfgBox) {
+      btnCancelUrl.addEventListener('click', () => cfgBox.classList.add('hidden'));
+    }
+
+    if (btnSaveUrl && urlInput) {
+      btnSaveUrl.addEventListener('click', async () => {
+        const val = urlInput.value.trim();
+        if (val && !/^https:\/\/script\.google\.com\/macros\/s\//i.test(val)) {
+          showToast('URL must start with https://script.google.com/macros/s/...');
+          return;
+        }
+        window.DriveSync.setSyncUrl(val);
+        if (cfgBox) cfgBox.classList.add('hidden');
+        if (val) {
+          showToast('Saved URL — connecting to Google Drive...');
+          const res = await window.DriveSync.syncNow({
+            pushAllLocal: state.orders.length > 0,
+            includeProducts: true,
+          });
+          if (res && res.ok) {
+            showToast('Connected! Google Drive database is ready.');
+          } else if (res && res.error) {
+            showToast(res.error);
+          }
+        } else {
+          showToast('Google Drive Sync disconnected.');
+        }
+      });
+    }
   }
 
   function renderHomeOrdersBanner() {

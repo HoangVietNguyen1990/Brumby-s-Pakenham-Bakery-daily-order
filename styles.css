@@ -2320,3 +2320,93 @@ textarea {
   color: #B42318;
   border: 1px solid #F5C2BE;
 }
+
+/* Google Drive Auto-Sync & Collapsible Offline Backup */
+.drive-sync-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.drive-sync-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.drive-sync-badge.synced {
+  background: #E8F3E1;
+  color: #2E6118;
+}
+
+.drive-sync-badge.pending {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.drive-sync-badge.error {
+  background: #FDECEB;
+  color: #B42318;
+}
+
+.drive-sync-badge.setup {
+  background: #F3F4F6;
+  color: #4B5563;
+}
+
+.drive-sync-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.drive-sync-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.drive-config-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.offline-backup-details {
+  padding: 12px 14px;
+}
+
+.offline-backup-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.offline-backup-summary::-webkit-details-marker {
+  display: none;
+}
+
+.offline-backup-details[open] .offline-backup-arrow {
+  transform: rotate(90deg);
+}
+
+.offline-backup-arrow {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.offline-backup-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
