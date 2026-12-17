@@ -104,7 +104,8 @@ function getOrCreateDatabase() {
 function readAllOrders(ss) {
   const sh = ss.getSheetByName('Orders');
   if (!sh || sh.getLastRow() < 2) return [];
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ORDERS_HEADERS.length).getValues();
+  // Use getDisplayValues() so YYYY-MM-DD, HH:MM, and leading-zero phones stay exact strings
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ORDERS_HEADERS.length).getDisplayValues();
   const orders = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -211,10 +212,14 @@ function writeOrdersAndItems(ss, ordersMap) {
   }
 
   if (orderRows.length > 0) {
-    ordersSh.getRange(2, 1, orderRows.length, ORDERS_HEADERS.length).setValues(orderRows);
+    const range = ordersSh.getRange(2, 1, orderRows.length, ORDERS_HEADERS.length);
+    range.setNumberFormat('@');
+    range.setValues(orderRows);
   }
   if (itemRows.length > 0) {
-    itemsSh.getRange(2, 1, itemRows.length, ITEMS_HEADERS.length).setValues(itemRows);
+    const iRange = itemsSh.getRange(2, 1, itemRows.length, ITEMS_HEADERS.length);
+    iRange.setNumberFormat('@');
+    iRange.setValues(itemRows);
   }
 }
 

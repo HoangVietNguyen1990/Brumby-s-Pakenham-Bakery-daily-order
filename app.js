@@ -2512,7 +2512,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.3.1',
+      version: '1.3.2',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -3083,13 +3083,60 @@
     renderHomeOrdersBanner();
   }
 
+  function normalizeRemoteDateISO(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) {
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    }
+    return s;
+  }
+
+  function normalizeRemoteTimeHHMM(val) {
+    const s = String(val || '').trim();
+    if (!s) return '09:00';
+    if (/^\d{1,2}:\d{2}$/.test(s)) {
+      const [h, m] = s.split(':');
+      return `${String(parseInt(h, 10)).padStart(2, '0')}:${m}`;
+    }
+    const timeMatch = /\b(\d{1,2}):(\d{2})(?::\d{2})?\b/.exec(s);
+    if (timeMatch) {
+      return `${String(parseInt(timeMatch[1], 10)).padStart(2, '0')}:${timeMatch[2]}`;
+    }
+    const dt = new Date(s);
+    if (!isNaN(dt.getTime())) {
+      return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    }
+    return s;
+  }
+
+  function normalizeRemotePhone(val) {
+    const s = String(val || '').trim();
+    // Restore leading 0 if Google Sheets stripped it from a 9-digit AU number (e.g. 405040866 -> 0405040866)
+    if (/^[23478]\d{8}$/.test(s)) return '0' + s;
+    return s;
+  }
+
+  function normalizeRemoteOrder(ro) {
+    if (!ro || typeof ro !== 'object') return ro;
+    return {
+      ...ro,
+      deliveryDate: normalizeRemoteDateISO(ro.deliveryDate),
+      deliveryTime: normalizeRemoteTimeHHMM(ro.deliveryTime),
+      phone: normalizeRemotePhone(ro.phone),
+    };
+  }
+
   function mergeRemoteDriveOrders({ orders: remoteOrders, deletedOrderNos, pendingQueue }) {
     const deletedSet = new Set(deletedOrderNos || []);
     const pendingDeletes = (pendingQueue && pendingQueue.deletes) || {};
     const pendingUpserts = (pendingQueue && pendingQueue.upserts) || {};
 
     const mergedMap = new Map();
-    for (const ro of remoteOrders || []) {
+    for (const rawOrder of remoteOrders || []) {
+      const ro = normalizeRemoteOrder(rawOrder);
       if (!ro || !ro.orderNo) continue;
       if (deletedSet.has(ro.orderNo) || pendingDeletes[ro.orderNo]) continue;
       mergedMap.set(ro.orderNo, ro);
