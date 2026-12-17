@@ -12,6 +12,7 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.BluetoothSocket;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
@@ -22,6 +23,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
 import android.util.Base64;
 import android.util.Log;
 import android.widget.ArrayAdapter;
@@ -37,12 +39,15 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -73,6 +78,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class NiimbotBlePlugin extends Plugin {
     private static final String TAG = "NiimbotBlePlugin";
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+    private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private static final String NIIMBOT_SERVICE_PREFIX = "e7810a71-";
 
     private static final String PREFS_NAME = "niimbot_ble_prefs";
     private static final String KEY_LAST_ADDR = "last_printer_addr";
@@ -95,6 +102,12 @@ public class NiimbotBlePlugin extends Plugin {
 
     private BluetoothGatt bluetoothGatt;
     private BluetoothGattCharacteristic rwCharacteristic;
+    private BluetoothSocket sppSocket;
+    private OutputStream sppOutputStream;
+    private InputStream sppInputStream;
+    private Thread sppReadThread;
+    private volatile boolean isSppConnected = false;
+
     private String connectedDeviceName = "Niimbot Printer";
     private String connectedDeviceAddress = "";
     private int negotiatedMtu = 23;
@@ -142,13 +155,35 @@ public class NiimbotBlePlugin extends Plugin {
         }
     }
 
+    private boolean isPrinterConnected() {
+        return (isGattConnected && bluetoothGatt != null && rwCharacteristic != null)
+            || (isSppConnected && sppSocket != null && sppOutputStream != null);
+    }
+
+    private BluetoothDevice findBondedNiimbotClassic(BluetoothAdapter adapter) {
+        if (adapter == null) return null;
+        try {
+            Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+            if (bonded != null) {
+                for (BluetoothDevice dev : bonded) {
+                    if (isLikelyNiimbot(dev.getName())) {
+                        return dev;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to read bonded devices", e);
+        }
+        return null;
+    }
+
     @PluginMethod
     public void isAvailable(PluginCall call) {
         BluetoothAdapter adapter = getBluetoothAdapter();
         JSObject ret = new JSObject();
         ret.put("available", adapter != null);
         ret.put("enabled", adapter != null && adapter.isEnabled());
-        ret.put("connected", isGattConnected && bluetoothGatt != null && rwCharacteristic != null);
+        ret.put("connected", isPrinterConnected());
         ret.put("savedAddress", getSavedPrinterAddress());
         call.resolve(ret);
     }
@@ -174,7 +209,7 @@ public class NiimbotBlePlugin extends Plugin {
         boolean forcePicker = Boolean.TRUE.equals(call.getBoolean("forcePicker", false));
 
         // Reuse live connection immediately if already connected
-        if (!forcePicker && isGattConnected && bluetoothGatt != null && rwCharacteristic != null) {
+        if (!forcePicker && isPrinterConnected()) {
             JSObject res = new JSObject();
             res.put("deviceName", connectedDeviceName);
             res.put("address", connectedDeviceAddress);
@@ -226,6 +261,16 @@ public class NiimbotBlePlugin extends Plugin {
             try {
                 name = device.getName();
             } catch (SecurityException ignored) {}
+        }
+        if ((name == null || name.trim().isEmpty()) && result != null && result.getScanRecord() != null) {
+            List<ParcelUuid> uuids = result.getScanRecord().getServiceUuids();
+            if (uuids != null) {
+                for (ParcelUuid pu : uuids) {
+                    if (pu != null && pu.getUuid() != null && pu.getUuid().toString().toLowerCase(Locale.ROOT).startsWith(NIIMBOT_SERVICE_PREFIX)) {
+                        return "Niimbot B1";
+                    }
+                }
+            }
         }
         return name != null ? name.trim() : "";
     }
@@ -413,12 +458,21 @@ public class NiimbotBlePlugin extends Plugin {
                     .build();
                 bleScanner.startScan(null, settings, activeScanCallback);
 
-                // If auto-connect hasn't found a Niimbot within 4s, show the live BLE picker
+                // If auto-connect hasn't found a BLE Niimbot within 4s, try bonded Classic SPP printer first, else show picker
                 if (!forcePicker) {
                     pendingPickerFallbackRunnable = () -> {
                         pendingPickerFallbackRunnable = null;
                         if (!connectionInitiated.get() && pendingConnectCall != null) {
-                            showPickerDialog.run();
+                            BluetoothDevice bondedClassic = findBondedNiimbotClassic(adapter);
+                            if (bondedClassic != null && connectionInitiated.compareAndSet(false, true)) {
+                                Log.i(TAG, "No BLE Niimbot found in 4s -> falling back to paired Classic SPP: " + bondedClassic.getName());
+                                cancelScanTimers();
+                                stopScanInternal();
+                                dismissPickerDialog();
+                                connectViaClassicSpp(bondedClassic, bondedClassic.getName(), showPickerDialog);
+                            } else {
+                                showPickerDialog.run();
+                            }
                         }
                     };
                     mainHandler.postDelayed(pendingPickerFallbackRunnable, AUTO_CONNECT_WINDOW_MS);
@@ -593,10 +647,16 @@ public class NiimbotBlePlugin extends Plugin {
                             Log.i(TAG, "Retrying Niimbot BLE after status " + status + " (next attempt " + (attempt + 1) + ")");
                             scheduleConnectToDevice(device, label, attempt + 1);
                         } else {
-                            rejectPendingConnect(
-                                "Failed to connect to Niimbot B1 (status " + status + " after " + MAX_CONNECT_ATTEMPTS + " attempts). "
-                                + "Please ensure Niimbot B1 is ON, close the official NIIMBOT app, and unpair any old B1 entry in Bluetooth Settings."
-                            );
+                            BluetoothDevice bondedClassic = findBondedNiimbotClassic(getBluetoothAdapter());
+                            if (bondedClassic != null) {
+                                Log.i(TAG, "BLE failed after " + MAX_CONNECT_ATTEMPTS + " attempts -> falling back to Classic SPP: " + bondedClassic.getName());
+                                connectViaClassicSpp(bondedClassic, bondedClassic.getName(), null);
+                            } else {
+                                rejectPendingConnect(
+                                    "Failed to connect to Niimbot B1 (status " + status + " after " + MAX_CONNECT_ATTEMPTS + " attempts). "
+                                    + "Please ensure Niimbot B1 is ON and close the official NIIMBOT app."
+                                );
+                            }
                         }
                         return;
                     }
@@ -785,11 +845,100 @@ public class NiimbotBlePlugin extends Plugin {
         }
     }
 
+    private void connectViaClassicSpp(BluetoothDevice device, String deviceName, Runnable fallbackOnFail) {
+        final String label = (deviceName != null && !deviceName.trim().isEmpty()) ? deviceName.trim() : "Niimbot Printer";
+        writeExecutor.execute(() -> {
+            BluetoothSocket sock = null;
+            try {
+                BluetoothAdapter adapter = getBluetoothAdapter();
+                if (adapter != null && adapter.isDiscovering()) {
+                    adapter.cancelDiscovery();
+                }
+                try {
+                    sock = device.createRfcommSocketToServiceRecord(SPP_UUID);
+                    sock.connect();
+                } catch (Exception firstErr) {
+                    Log.w(TAG, "Secure RFCOMM failed, trying insecure RFCOMM: " + firstErr.getMessage());
+                    if (sock != null) {
+                        try { sock.close(); } catch (Exception ignored) {}
+                    }
+                    sock = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                    sock.connect();
+                }
+
+                sppSocket = sock;
+                sppOutputStream = sock.getOutputStream();
+                sppInputStream = sock.getInputStream();
+                isSppConnected = true;
+                connectedDeviceName = label;
+                connectedDeviceAddress = device.getAddress() != null ? device.getAddress() : "";
+                negotiatedMtu = 247;
+
+                startSppReaderThread();
+
+                mainHandler.post(() -> {
+                    PluginCall call = pendingConnectCall;
+                    pendingConnectCall = null;
+                    if (call != null) {
+                        JSObject res = new JSObject();
+                        res.put("deviceName", connectedDeviceName);
+                        res.put("address", connectedDeviceAddress);
+                        res.put("mtu", negotiatedMtu);
+                        res.put("transport", "classic_spp");
+                        call.resolve(res);
+                    }
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Classic SPP connection failed: " + e.getMessage());
+                if (sock != null) {
+                    try { sock.close(); } catch (Exception ignored) {}
+                }
+                isSppConnected = false;
+                sppSocket = null;
+                sppOutputStream = null;
+                sppInputStream = null;
+                mainHandler.post(() -> {
+                    if (fallbackOnFail != null) {
+                        fallbackOnFail.run();
+                    } else {
+                        rejectPendingConnect("Could not connect to Niimbot B1 via BLE or Classic Bluetooth (" + e.getMessage() + "). Make sure printer is ON and not connected to another app.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void startSppReaderThread() {
+        sppReadThread = new Thread(() -> {
+            byte[] buf = new byte[1024];
+            try {
+                while (isSppConnected && sppInputStream != null) {
+                    int n = sppInputStream.read(buf);
+                    if (n < 0) break;
+                    if (n > 0) {
+                        byte[] chunk = new byte[n];
+                        System.arraycopy(buf, 0, chunk, 0, n);
+                        emitIncomingBytes(chunk);
+                    }
+                }
+            } catch (Exception e) {
+                Log.i(TAG, "SPP reader stopped: " + e.getMessage());
+            } finally {
+                if (isSppConnected) {
+                    isSppConnected = false;
+                    notifyListeners("bleDisconnect", new JSObject());
+                }
+            }
+        }, "NiimbotSppReader");
+        sppReadThread.setDaemon(true);
+        sppReadThread.start();
+    }
+
     @PluginMethod
     @SuppressLint("MissingPermission")
     public void writeNoResponse(PluginCall call) {
         String b64 = call.getString("base64", "");
-        if (!isGattConnected || bluetoothGatt == null || rwCharacteristic == null) {
+        if (!isPrinterConnected()) {
             call.reject("Bluetooth printer is not connected.");
             return;
         }
@@ -798,6 +947,21 @@ public class NiimbotBlePlugin extends Plugin {
             payload = Base64.decode(b64, Base64.DEFAULT);
         } catch (Exception e) {
             call.reject("Invalid base64 payload.");
+            return;
+        }
+
+        if (isSppConnected && sppOutputStream != null) {
+            writeExecutor.execute(() -> {
+                try {
+                    sppOutputStream.write(payload);
+                    sppOutputStream.flush();
+                    call.resolve();
+                } catch (Exception e) {
+                    isSppConnected = false;
+                    notifyListeners("bleDisconnect", new JSObject());
+                    call.reject("Bluetooth Classic write error: " + e.getMessage());
+                }
+            });
             return;
         }
 
@@ -857,9 +1021,26 @@ public class NiimbotBlePlugin extends Plugin {
         cancelConnectTimeout();
         stopScanInternal();
         dismissPickerDialog();
-        boolean wasConnected = isGattConnected;
+        boolean wasConnected = isGattConnected || isSppConnected;
         isGattConnected = false;
+        isSppConnected = false;
         rwCharacteristic = null;
+        if (sppReadThread != null) {
+            try { sppReadThread.interrupt(); } catch (Exception ignored) {}
+            sppReadThread = null;
+        }
+        if (sppInputStream != null) {
+            try { sppInputStream.close(); } catch (Exception ignored) {}
+            sppInputStream = null;
+        }
+        if (sppOutputStream != null) {
+            try { sppOutputStream.close(); } catch (Exception ignored) {}
+            sppOutputStream = null;
+        }
+        if (sppSocket != null) {
+            try { sppSocket.close(); } catch (Exception ignored) {}
+            sppSocket = null;
+        }
         if (bluetoothGatt != null) {
             closeGattSilently(bluetoothGatt, false);
             bluetoothGatt = null;

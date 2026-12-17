@@ -36,11 +36,11 @@ const permissions = [
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
   '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
-  '<uses-permission android:name="android.permission.BLUETOOTH" />',
-  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />',
-  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
   '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
-  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />',
 ];
 
 for (const perm of permissions) {
