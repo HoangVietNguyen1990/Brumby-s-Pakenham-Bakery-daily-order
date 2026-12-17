@@ -17,6 +17,7 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
@@ -29,7 +30,6 @@ import android.widget.ListView;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -37,17 +37,18 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(
     name = "NiimbotBle",
@@ -71,6 +72,17 @@ public class NiimbotBlePlugin extends Plugin {
     private static final String TAG = "NiimbotBlePlugin";
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
+    private static final String PREFS_NAME = "niimbot_ble_prefs";
+    private static final String KEY_LAST_ADDR = "last_printer_addr";
+    private static final String KEY_LAST_NAME = "last_printer_name";
+
+    private static final int MAX_CONNECT_ATTEMPTS = 3;
+    private static final long POST_STOP_SCAN_DELAY_MS = 350L;
+    private static final long RETRY_BACKOFF_MS = 650L;
+    private static final long CONNECT_ATTEMPT_TIMEOUT_MS = 10000L;
+    private static final long AUTO_CONNECT_SETTLE_MS = 1200L;
+    private static final long AUTO_CONNECT_WINDOW_MS = 4000L;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor();
 
@@ -81,10 +93,16 @@ public class NiimbotBlePlugin extends Plugin {
 
     private BluetoothGatt bluetoothGatt;
     private BluetoothGattCharacteristic rwCharacteristic;
+    private String connectedDeviceName = "Niimbot Printer";
+    private String connectedDeviceAddress = "";
     private int negotiatedMtu = 23;
     private volatile boolean isGattConnected = false;
 
     private PluginCall pendingConnectCall;
+    private Runnable pendingTimeoutRunnable;
+    private Runnable pendingScanStopRunnable;
+    private Runnable pendingAutoConnectRunnable;
+    private Runnable pendingPickerFallbackRunnable;
     private volatile CountDownLatch writeLatch;
 
     private BluetoothAdapter getBluetoothAdapter() {
@@ -95,6 +113,22 @@ public class NiimbotBlePlugin extends Plugin {
             }
         }
         return bluetoothAdapter;
+    }
+
+    private SharedPreferences getPrefs() {
+        return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private String getSavedPrinterAddress() {
+        return getPrefs().getString(KEY_LAST_ADDR, "");
+    }
+
+    private void saveLastPrinter(String address, String name) {
+        if (address == null || address.trim().isEmpty()) return;
+        getPrefs().edit()
+            .putString(KEY_LAST_ADDR, address.trim())
+            .putString(KEY_LAST_NAME, name != null ? name.trim() : "Niimbot Printer")
+            .apply();
     }
 
     private boolean hasRequiredBlePermissions() {
@@ -113,7 +147,14 @@ public class NiimbotBlePlugin extends Plugin {
         ret.put("available", adapter != null);
         ret.put("enabled", adapter != null && adapter.isEnabled());
         ret.put("connected", isGattConnected && bluetoothGatt != null && rwCharacteristic != null);
+        ret.put("savedAddress", getSavedPrinterAddress());
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void forgetPrinter(PluginCall call) {
+        getPrefs().edit().remove(KEY_LAST_ADDR).remove(KEY_LAST_NAME).apply();
+        call.resolve();
     }
 
     @PluginMethod
@@ -128,19 +169,32 @@ public class NiimbotBlePlugin extends Plugin {
             return;
         }
 
+        boolean forcePicker = Boolean.TRUE.equals(call.getBoolean("forcePicker", false));
+
+        // Reuse live connection immediately if already connected
+        if (!forcePicker && isGattConnected && bluetoothGatt != null && rwCharacteristic != null) {
+            JSObject res = new JSObject();
+            res.put("deviceName", connectedDeviceName);
+            res.put("address", connectedDeviceAddress);
+            res.put("mtu", negotiatedMtu);
+            call.resolve(res);
+            return;
+        }
+
         if (!hasRequiredBlePermissions()) {
             String alias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? "bleModern" : "bleLegacy";
             requestPermissionForAlias(alias, call, "blePermissionsCallback");
             return;
         }
 
-        beginScanAndPicker(call);
+        beginScanAndConnect(call, forcePicker);
     }
 
     @PermissionCallback
     private void blePermissionsCallback(PluginCall call) {
         if (hasRequiredBlePermissions()) {
-            beginScanAndPicker(call);
+            boolean forcePicker = Boolean.TRUE.equals(call.getBoolean("forcePicker", false));
+            beginScanAndConnect(call, forcePicker);
         } else {
             call.reject("Bluetooth permission denied. Please allow Nearby Devices / Location permission in Android Settings.");
         }
@@ -148,7 +202,7 @@ public class NiimbotBlePlugin extends Plugin {
 
     private boolean isLikelyNiimbot(String name) {
         if (name == null) return false;
-        String up = name.toUpperCase(Locale.ROOT);
+        String up = name.toUpperCase(Locale.ROOT).trim();
         return up.startsWith("B1")
             || up.startsWith("B21")
             || up.startsWith("B18")
@@ -160,138 +214,252 @@ public class NiimbotBlePlugin extends Plugin {
             || up.contains("NIIMBOT");
     }
 
+    private String resolveScanDeviceName(BluetoothDevice device, ScanResult result) {
+        String name = null;
+        if (result != null && result.getScanRecord() != null) {
+            name = result.getScanRecord().getDeviceName();
+        }
+        if ((name == null || name.trim().isEmpty()) && device != null) {
+            try {
+                name = device.getName();
+            } catch (SecurityException ignored) {}
+        }
+        return name != null ? name.trim() : "";
+    }
+
     @SuppressLint("MissingPermission")
-    private void beginScanAndPicker(PluginCall call) {
+    private void beginScanAndConnect(PluginCall call, boolean forcePicker) {
         closeGattInternal(false);
         pendingConnectCall = call;
 
-        final Map<String, BluetoothDevice> discoveredMap = new LinkedHashMap<>();
+        final BluetoothAdapter adapter = getBluetoothAdapter();
+        final String savedAddr = forcePicker ? "" : getSavedPrinterAddress();
+
+        // Only live BLE-scanned devices are collected (avoids Bluetooth Classic bonded MACs that cause status 133!)
+        final Map<String, BluetoothDevice> discoveredDevices = new LinkedHashMap<>();
+        final Map<String, String> discoveredNames = new LinkedHashMap<>();
+        final Map<String, BluetoothDevice> niimbotCandidates = new LinkedHashMap<>();
+        final AtomicBoolean connectionInitiated = new AtomicBoolean(false);
+        final AtomicBoolean pickerOpened = new AtomicBoolean(false);
+
         final List<BluetoothDevice> orderedDevices = new ArrayList<>();
         final List<String> displayLabels = new ArrayList<>();
+        final ArrayAdapter<String>[] listAdapterRef = new ArrayAdapter[1];
 
-        BluetoothAdapter adapter = getBluetoothAdapter();
-        // Pre-populate bonded Niimbot printers so user sees them immediately
-        try {
-            Set<BluetoothDevice> bonded = adapter.getBondedDevices();
-            if (bonded != null) {
-                for (BluetoothDevice dev : bonded) {
-                    String name = dev.getName();
-                    if (isLikelyNiimbot(name)) {
-                        discoveredMap.put(dev.getAddress(), dev);
-                    }
+        Runnable refreshPickerList = () -> {
+            if (listAdapterRef[0] == null) return;
+            orderedDevices.clear();
+            displayLabels.clear();
+
+            for (Map.Entry<String, BluetoothDevice> entry : discoveredDevices.entrySet()) {
+                String addr = entry.getKey();
+                BluetoothDevice d = entry.getValue();
+                String n = discoveredNames.get(addr);
+                if (isLikelyNiimbot(n)) {
+                    orderedDevices.add(d);
+                    displayLabels.add("\uD83D\uDDA8\uFE0F " + n + "  (" + addr + ")");
                 }
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Unable to read bonded devices", e);
-        }
+            for (Map.Entry<String, BluetoothDevice> entry : discoveredDevices.entrySet()) {
+                String addr = entry.getKey();
+                BluetoothDevice d = entry.getValue();
+                String n = discoveredNames.get(addr);
+                if (!isLikelyNiimbot(n)) {
+                    orderedDevices.add(d);
+                    displayLabels.add((n != null && !n.isEmpty() ? n : "BLE Device") + "  (" + addr + ")");
+                }
+            }
+            if (displayLabels.isEmpty()) {
+                displayLabels.add("Scanning for Niimbot B1 (make sure printer is ON)...");
+            }
+            listAdapterRef[0].notifyDataSetChanged();
+        };
 
-        mainHandler.post(() -> {
+        Runnable showPickerDialog = () -> {
+            if (connectionInitiated.get() || pendingConnectCall == null) return;
+            if (!pickerOpened.compareAndSet(false, true)) return;
             if (getActivity() == null || getActivity().isFinishing()) {
+                stopScanInternal();
                 rejectPendingConnect("Activity unavailable.");
                 return;
             }
 
-            final ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
+            ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
                 getActivity(),
                 android.R.layout.simple_list_item_1,
                 displayLabels
             );
-
-            Runnable refreshList = () -> {
-                orderedDevices.clear();
-                displayLabels.clear();
-
-                // Niimbot printers first
-                for (BluetoothDevice d : discoveredMap.values()) {
-                    String n = d.getName();
-                    if (isLikelyNiimbot(n)) {
-                        orderedDevices.add(d);
-                        displayLabels.add("\uD83D\uDDA8\uFE0F " + n + "  (" + d.getAddress() + ")");
-                    }
-                }
-                // Other named BLE devices second
-                for (BluetoothDevice d : discoveredMap.values()) {
-                    String n = d.getName();
-                    if (!isLikelyNiimbot(n)) {
-                        orderedDevices.add(d);
-                        displayLabels.add((n != null && !n.trim().isEmpty() ? n : "Bluetooth Device") + "  (" + d.getAddress() + ")");
-                    }
-                }
-                if (displayLabels.isEmpty()) {
-                    displayLabels.add("Scanning for Niimbot B1 printer...");
-                }
-                listAdapter.notifyDataSetChanged();
-            };
-
-            refreshList.run();
+            listAdapterRef[0] = listAdapter;
+            refreshPickerList.run();
 
             ListView listView = new ListView(getActivity());
             listView.setAdapter(listAdapter);
             listView.setOnItemClickListener((parent, view, which, id) -> {
-                if (which < 0 || which >= orderedDevices.size()) {
-                    return;
-                }
+                if (which < 0 || which >= orderedDevices.size()) return;
                 BluetoothDevice selected = orderedDevices.get(which);
-                stopScanInternal();
-                if (pickerDialog != null && pickerDialog.isShowing()) {
-                    pickerDialog.dismiss();
+                String selName = discoveredNames.get(selected.getAddress());
+                if (connectionInitiated.compareAndSet(false, true)) {
+                    cancelScanTimers();
+                    stopScanInternal();
+                    dismissPickerDialog();
+                    scheduleConnectToDevice(selected, selName, 1);
                 }
-                connectToDevice(selected);
             });
 
             AlertDialog.Builder builder = new AlertDialog.Builder(getActivity());
-            builder.setTitle("Select Niimbot Printer");
+            builder.setTitle("Select Niimbot Printer (BLE)");
             builder.setView(listView);
             builder.setNegativeButton("Cancel", (dialog, which) -> {
+                cancelScanTimers();
                 stopScanInternal();
                 rejectPendingConnect("Bluetooth selection cancelled.");
             });
             builder.setOnCancelListener(dialog -> {
+                cancelScanTimers();
                 stopScanInternal();
                 rejectPendingConnect("Bluetooth selection cancelled.");
             });
 
             pickerDialog = builder.create();
             pickerDialog.show();
+        };
 
-            // Start BLE scan
+        mainHandler.post(() -> {
+            if (forcePicker) {
+                showPickerDialog.run();
+            }
+
             try {
                 bleScanner = adapter.getBluetoothLeScanner();
-                if (bleScanner != null) {
-                    activeScanCallback = new ScanCallback() {
-                        @Override
-                        public void onScanResult(int callbackType, ScanResult result) {
-                            BluetoothDevice device = result.getDevice();
-                            if (device == null || device.getAddress() == null) return;
-                            String name = device.getName();
-                            if (name == null && result.getScanRecord() != null) {
-                                name = result.getScanRecord().getDeviceName();
-                            }
-                            if (name == null || name.trim().isEmpty()) return;
+                if (bleScanner == null) {
+                    rejectPendingConnect("BLE scanner unavailable. Please toggle Bluetooth OFF/ON and try again.");
+                    return;
+                }
 
-                            if (!discoveredMap.containsKey(device.getAddress())) {
-                                discoveredMap.put(device.getAddress(), device);
-                                mainHandler.post(refreshList);
+                activeScanCallback = new ScanCallback() {
+                    @Override
+                    public void onScanResult(int callbackType, ScanResult result) {
+                        if (connectionInitiated.get() || pendingConnectCall == null) return;
+                        BluetoothDevice device = result.getDevice();
+                        if (device == null || device.getAddress() == null) return;
+                        String addr = device.getAddress();
+                        String name = resolveScanDeviceName(device, result);
+                        if (name.isEmpty()) return;
+
+                        boolean isNew = !discoveredDevices.containsKey(addr);
+                        discoveredDevices.put(addr, device);
+                        discoveredNames.put(addr, name);
+
+                        if (isLikelyNiimbot(name)) {
+                            niimbotCandidates.put(addr, device);
+
+                            // 1. Instant auto-connect if this matches the last working printer
+                            if (!forcePicker && !savedAddr.isEmpty() && addr.equalsIgnoreCase(savedAddr)) {
+                                if (connectionInitiated.compareAndSet(false, true)) {
+                                    Log.i(TAG, "Auto-connecting to remembered Niimbot printer: " + name + " (" + addr + ")");
+                                    cancelScanTimers();
+                                    stopScanInternal();
+                                    dismissPickerDialog();
+                                    scheduleConnectToDevice(device, name, 1);
+                                    return;
+                                }
+                            }
+
+                            // 2. Auto-connect to single nearby Niimbot printer after brief settle window
+                            if (!forcePicker && pendingAutoConnectRunnable == null) {
+                                pendingAutoConnectRunnable = () -> {
+                                    pendingAutoConnectRunnable = null;
+                                    if (connectionInitiated.get() || pendingConnectCall == null) return;
+                                    if (niimbotCandidates.size() == 1) {
+                                        Map.Entry<String, BluetoothDevice> only = niimbotCandidates.entrySet().iterator().next();
+                                        String onlyAddr = only.getKey();
+                                        BluetoothDevice onlyDev = only.getValue();
+                                        String onlyName = discoveredNames.get(onlyAddr);
+                                        if (connectionInitiated.compareAndSet(false, true)) {
+                                            Log.i(TAG, "Auto-connecting to sole nearby Niimbot printer: " + onlyName + " (" + onlyAddr + ")");
+                                            cancelScanTimers();
+                                            stopScanInternal();
+                                            dismissPickerDialog();
+                                            scheduleConnectToDevice(onlyDev, onlyName, 1);
+                                        }
+                                    } else if (niimbotCandidates.size() > 1) {
+                                        showPickerDialog.run();
+                                    }
+                                };
+                                mainHandler.postDelayed(pendingAutoConnectRunnable, AUTO_CONNECT_SETTLE_MS);
                             }
                         }
 
-                        @Override
-                        public void onScanFailed(int errorCode) {
-                            Log.w(TAG, "BLE scan failed with errorCode=" + errorCode);
+                        if (isNew && pickerOpened.get()) {
+                            mainHandler.post(refreshPickerList);
+                        }
+                    }
+
+                    @Override
+                    public void onScanFailed(int errorCode) {
+                        Log.w(TAG, "BLE scan failed with errorCode=" + errorCode);
+                        if (!connectionInitiated.get()) {
+                            showPickerDialog.run();
+                        }
+                    }
+                };
+
+                ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .build();
+                bleScanner.startScan(null, settings, activeScanCallback);
+
+                // If auto-connect hasn't found a Niimbot within 4s, show the live BLE picker
+                if (!forcePicker) {
+                    pendingPickerFallbackRunnable = () -> {
+                        pendingPickerFallbackRunnable = null;
+                        if (!connectionInitiated.get() && pendingConnectCall != null) {
+                            showPickerDialog.run();
                         }
                     };
-
-                    ScanSettings settings = new ScanSettings.Builder()
-                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                        .build();
-                    bleScanner.startScan(null, settings, activeScanCallback);
-
-                    // Auto-stop scan after 15 seconds to save battery
-                    mainHandler.postDelayed(this::stopScanInternal, 15000);
+                    mainHandler.postDelayed(pendingPickerFallbackRunnable, AUTO_CONNECT_WINDOW_MS);
                 }
+
+                // Auto-stop scan after 15 seconds to save battery
+                pendingScanStopRunnable = this::stopScanInternal;
+                mainHandler.postDelayed(pendingScanStopRunnable, 15000L);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to start BLE scan", e);
+                rejectPendingConnect("Failed to start Bluetooth scan: " + e.getMessage());
             }
+        });
+    }
+
+    private void cancelScanTimers() {
+        if (pendingAutoConnectRunnable != null) {
+            mainHandler.removeCallbacks(pendingAutoConnectRunnable);
+            pendingAutoConnectRunnable = null;
+        }
+        if (pendingPickerFallbackRunnable != null) {
+            mainHandler.removeCallbacks(pendingPickerFallbackRunnable);
+            pendingPickerFallbackRunnable = null;
+        }
+        if (pendingScanStopRunnable != null) {
+            mainHandler.removeCallbacks(pendingScanStopRunnable);
+            pendingScanStopRunnable = null;
+        }
+    }
+
+    private void cancelConnectTimeout() {
+        if (pendingTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(pendingTimeoutRunnable);
+            pendingTimeoutRunnable = null;
+        }
+    }
+
+    private void dismissPickerDialog() {
+        mainHandler.post(() -> {
+            if (pickerDialog != null && pickerDialog.isShowing()) {
+                try {
+                    pickerDialog.dismiss();
+                } catch (Exception ignored) {}
+            }
+            pickerDialog = null;
         });
     }
 
@@ -308,39 +476,131 @@ public class NiimbotBlePlugin extends Plugin {
         }
     }
 
+    private void refreshDeviceCache(BluetoothGatt gatt) {
+        if (gatt == null) return;
+        try {
+            Method refresh = gatt.getClass().getMethod("refresh");
+            refresh.invoke(gatt);
+            Log.i(TAG, "Refreshed Android GATT cache");
+        } catch (Exception e) {
+            Log.d(TAG, "GATT refresh not available: " + e.getMessage());
+        }
+    }
+
+    private void closeGattSilently(BluetoothGatt gatt, boolean refreshCache) {
+        if (gatt == null) return;
+        if (refreshCache) {
+            refreshDeviceCache(gatt);
+        }
+        try {
+            gatt.disconnect();
+        } catch (Exception ignored) {}
+        try {
+            gatt.close();
+        } catch (Exception ignored) {}
+    }
+
+    private void scheduleConnectToDevice(BluetoothDevice device, String deviceName, int attempt) {
+        long delayMs = (attempt == 1) ? POST_STOP_SCAN_DELAY_MS : RETRY_BACKOFF_MS;
+        mainHandler.postDelayed(() -> {
+            if (pendingConnectCall == null) return;
+            connectToDeviceAttempt(device, deviceName, attempt);
+        }, delayMs);
+    }
+
     @SuppressLint("MissingPermission")
-    private void connectToDevice(BluetoothDevice device) {
+    private void connectToDeviceAttempt(BluetoothDevice device, String deviceName, int attempt) {
+        cancelConnectTimeout();
+        if (bluetoothGatt != null) {
+            closeGattSilently(bluetoothGatt, true);
+            bluetoothGatt = null;
+        }
+
         negotiatedMtu = 23;
         isGattConnected = false;
         rwCharacteristic = null;
+
+        final String label = (deviceName != null && !deviceName.trim().isEmpty())
+            ? deviceName.trim()
+            : (device.getName() != null ? device.getName() : "Niimbot Printer");
+        final AtomicBoolean attemptFinished = new AtomicBoolean(false);
+        final AtomicBoolean servicesStarted = new AtomicBoolean(false);
+
+        Log.i(TAG, "Connecting to " + label + " (" + device.getAddress() + ") — attempt " + attempt + "/" + MAX_CONNECT_ATTEMPTS);
+
+        // Watchdog timer so an unresponsive GATT attempt retries cleanly
+        pendingTimeoutRunnable = () -> {
+            if (!attemptFinished.compareAndSet(false, true)) return;
+            Log.w(TAG, "BLE connect timeout on attempt " + attempt);
+            closeGattSilently(bluetoothGatt, true);
+            bluetoothGatt = null;
+            if (attempt < MAX_CONNECT_ATTEMPTS && pendingConnectCall != null) {
+                scheduleConnectToDevice(device, label, attempt + 1);
+            } else {
+                rejectPendingConnect("Printer connection timed out. Make sure Niimbot B1 is ON, close the official NIIMBOT app, and try again.");
+            }
+        };
+        mainHandler.postDelayed(pendingTimeoutRunnable, CONNECT_ATTEMPT_TIMEOUT_MS);
 
         BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
             @Override
             public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
                 if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                    Log.i(TAG, "Connected to GATT server: " + device.getName());
-                    boolean mtuRequested = false;
-                    try {
-                        mtuRequested = gatt.requestMtu(247);
-                    } catch (Exception e) {
-                        Log.w(TAG, "requestMtu failed, discovering services directly", e);
-                    }
-                    if (!mtuRequested) {
-                        gatt.discoverServices();
-                    }
-                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    Log.i(TAG, "Disconnected from GATT server (status=" + status + ")");
+                    Log.i(TAG, "Connected to GATT server: " + label);
+                    // Samsung BLE stability: small delay before MTU / service discovery
+                    mainHandler.postDelayed(() -> {
+                        if (bluetoothGatt != gatt) return;
+                        boolean mtuRequested = false;
+                        try {
+                            mtuRequested = gatt.requestMtu(247);
+                        } catch (Exception e) {
+                            Log.w(TAG, "requestMtu failed, discovering services directly", e);
+                        }
+                        if (!mtuRequested) {
+                            if (servicesStarted.compareAndSet(false, true)) {
+                                gatt.discoverServices();
+                            }
+                        } else {
+                            // Fallback if onMtuChanged never fires on certain Android builds
+                            mainHandler.postDelayed(() -> {
+                                if (bluetoothGatt == gatt && !isGattConnected && servicesStarted.compareAndSet(false, true)) {
+                                    Log.w(TAG, "onMtuChanged fallback -> calling discoverServices()");
+                                    gatt.discoverServices();
+                                }
+                            }, 2000L);
+                        }
+                    }, 250L);
+                    return;
+                }
+
+                if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                    Log.w(TAG, "GATT state change: status=" + status + ", newState=" + newState + ", attempt=" + attempt);
                     boolean wasConnected = isGattConnected;
-                    closeGattInternal(false);
-                    if (pendingConnectCall != null) {
-                        rejectPendingConnect("Failed to connect to printer (status " + status + "). Make sure Niimbot B1 is powered ON and not connected to another phone.");
+
+                    if (!wasConnected && pendingConnectCall != null) {
+                        if (!attemptFinished.compareAndSet(false, true)) return;
+                        cancelConnectTimeout();
+                        closeGattSilently(gatt, true);
+                        if (bluetoothGatt == gatt) {
+                            bluetoothGatt = null;
+                        }
+                        if (attempt < MAX_CONNECT_ATTEMPTS) {
+                            Log.i(TAG, "Retrying Niimbot BLE after status " + status + " (next attempt " + (attempt + 1) + ")");
+                            scheduleConnectToDevice(device, label, attempt + 1);
+                        } else {
+                            rejectPendingConnect(
+                                "Failed to connect to Niimbot B1 (status " + status + " after " + MAX_CONNECT_ATTEMPTS + " attempts). "
+                                + "Please ensure Niimbot B1 is ON, close the official NIIMBOT app, and unpair any old B1 entry in Bluetooth Settings."
+                            );
+                        }
+                        return;
                     }
+
+                    // Disconnect after previously connected
+                    closeGattInternal(false);
                     if (wasConnected) {
                         notifyListeners("bleDisconnect", new JSObject());
                     }
-                } else if (status != BluetoothGatt.GATT_SUCCESS) {
-                    closeGattInternal(false);
-                    rejectPendingConnect("Bluetooth GATT error (status " + status + "). Please try again.");
                 }
             }
 
@@ -350,20 +610,32 @@ public class NiimbotBlePlugin extends Plugin {
                     negotiatedMtu = mtu;
                 }
                 Log.i(TAG, "Negotiated MTU=" + negotiatedMtu);
-                gatt.discoverServices();
+                if (servicesStarted.compareAndSet(false, true)) {
+                    gatt.discoverServices();
+                }
             }
 
             @Override
             public void onServicesDiscovered(BluetoothGatt gatt, int status) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    closeGattInternal(false);
-                    rejectPendingConnect("Unable to discover printer services (status " + status + ").");
+                    if (!attemptFinished.compareAndSet(false, true)) return;
+                    cancelConnectTimeout();
+                    closeGattSilently(gatt, true);
+                    if (bluetoothGatt == gatt) bluetoothGatt = null;
+                    if (attempt < MAX_CONNECT_ATTEMPTS && pendingConnectCall != null) {
+                        scheduleConnectToDevice(device, label, attempt + 1);
+                    } else {
+                        rejectPendingConnect("Unable to discover printer services (status " + status + ").");
+                    }
                     return;
                 }
 
                 BluetoothGattCharacteristic found = findNiimbotCharacteristic(gatt);
                 if (found == null) {
-                    closeGattInternal(false);
+                    if (!attemptFinished.compareAndSet(false, true)) return;
+                    cancelConnectTimeout();
+                    closeGattSilently(gatt, true);
+                    if (bluetoothGatt == gatt) bluetoothGatt = null;
                     rejectPendingConnect("Selected device is not a compatible Niimbot BLE printer.");
                     return;
                 }
@@ -382,18 +654,26 @@ public class NiimbotBlePlugin extends Plugin {
                         ok = gatt.writeDescriptor(cccd);
                     }
                     if (!ok) {
-                        // Proceed even if descriptor write returned false on quirks
-                        completeConnectionSuccess(device);
+                        if (attemptFinished.compareAndSet(false, true)) {
+                            cancelConnectTimeout();
+                            completeConnectionSuccess(device, label);
+                        }
                     }
                 } else {
-                    completeConnectionSuccess(device);
+                    if (attemptFinished.compareAndSet(false, true)) {
+                        cancelConnectTimeout();
+                        completeConnectionSuccess(device, label);
+                    }
                 }
             }
 
             @Override
             public void onDescriptorWrite(BluetoothGatt gatt, BluetoothGattDescriptor descriptor, int status) {
                 if (CCCD_UUID.equals(descriptor.getUuid())) {
-                    completeConnectionSuccess(device);
+                    if (attemptFinished.compareAndSet(false, true)) {
+                        cancelConnectTimeout();
+                        completeConnectionSuccess(device, label);
+                    }
                 }
             }
 
@@ -419,10 +699,25 @@ public class NiimbotBlePlugin extends Plugin {
             }
         };
 
+        // Attempt 1 & 2 use TRANSPORT_LE; final attempt tries TRANSPORT_AUTO as fallback for dual-mode chips
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            bluetoothGatt = device.connectGatt(getContext(), false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+            int transport = (attempt < MAX_CONNECT_ATTEMPTS)
+                ? BluetoothDevice.TRANSPORT_LE
+                : BluetoothDevice.TRANSPORT_AUTO;
+            bluetoothGatt = device.connectGatt(getContext(), false, gattCallback, transport);
         } else {
             bluetoothGatt = device.connectGatt(getContext(), false, gattCallback);
+        }
+
+        if (bluetoothGatt == null) {
+            if (attemptFinished.compareAndSet(false, true)) {
+                cancelConnectTimeout();
+                if (attempt < MAX_CONNECT_ATTEMPTS) {
+                    scheduleConnectToDevice(device, label, attempt + 1);
+                } else {
+                    rejectPendingConnect("Android Bluetooth stack refused GATT connection. Please toggle Bluetooth OFF/ON.");
+                }
+            }
         }
     }
 
@@ -451,14 +746,18 @@ public class NiimbotBlePlugin extends Plugin {
     }
 
     @SuppressLint("MissingPermission")
-    private void completeConnectionSuccess(BluetoothDevice device) {
+    private void completeConnectionSuccess(BluetoothDevice device, String label) {
         isGattConnected = true;
+        connectedDeviceName = (label != null && !label.isEmpty()) ? label : "Niimbot Printer";
+        connectedDeviceAddress = device.getAddress() != null ? device.getAddress() : "";
+        saveLastPrinter(connectedDeviceAddress, connectedDeviceName);
+
         PluginCall call = pendingConnectCall;
         pendingConnectCall = null;
         if (call != null) {
             JSObject res = new JSObject();
-            res.put("deviceName", device.getName() != null ? device.getName() : "Niimbot Printer");
-            res.put("address", device.getAddress());
+            res.put("deviceName", connectedDeviceName);
+            res.put("address", connectedDeviceAddress);
             res.put("mtu", negotiatedMtu);
             call.resolve(res);
         }
@@ -472,6 +771,8 @@ public class NiimbotBlePlugin extends Plugin {
     }
 
     private void rejectPendingConnect(String message) {
+        cancelScanTimers();
+        cancelConnectTimeout();
         PluginCall call = pendingConnectCall;
         pendingConnectCall = null;
         if (call != null) {
@@ -547,22 +848,15 @@ public class NiimbotBlePlugin extends Plugin {
 
     @SuppressLint("MissingPermission")
     private void closeGattInternal(boolean emitEvent) {
+        cancelScanTimers();
+        cancelConnectTimeout();
         stopScanInternal();
-        if (pickerDialog != null && pickerDialog.isShowing()) {
-            mainHandler.post(() -> {
-                try { pickerDialog.dismiss(); } catch (Exception ignored) {}
-            });
-        }
+        dismissPickerDialog();
         boolean wasConnected = isGattConnected;
         isGattConnected = false;
         rwCharacteristic = null;
         if (bluetoothGatt != null) {
-            try {
-                bluetoothGatt.disconnect();
-            } catch (Exception ignored) {}
-            try {
-                bluetoothGatt.close();
-            } catch (Exception ignored) {}
+            closeGattSilently(bluetoothGatt, false);
             bluetoothGatt = null;
         }
         if (emitEvent && wasConnected) {

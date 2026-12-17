@@ -2512,7 +2512,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.3.2',
+      version: '1.3.3',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
