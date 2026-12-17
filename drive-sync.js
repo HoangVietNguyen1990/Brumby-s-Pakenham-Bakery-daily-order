@@ -9,7 +9,7 @@
   'use strict';
 
   // Optional: once deployed, paste your Apps Script Web App URL here to pre-configure all new installs
-  const DEFAULT_SYNC_URL = '';
+  const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbxP6Y_YtnIFg_COflTYjjrVoJOD6ceq5GZATehmPou438xx0yzxGe7vlRc9sqlERpdC/exec';
   const SYNC_KEY = 'brumbys-pakenham-2026';
 
   const LS_URL = 'brumbys_drive_sync_url_v1';
