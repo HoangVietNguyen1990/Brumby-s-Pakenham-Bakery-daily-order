@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(OrderAlarmPlugin.class);
         registerPlugin(NiimbotBlePlugin.class);
+        registerPlugin(NativeFileExportPlugin.class);
         super.onCreate(savedInstanceState);
         handleWakeFlags(getIntent());
     }

@@ -516,11 +516,31 @@
       'END:VCALENDAR',
     ].join('\r\n');
 
+    const fileName = `Brumbys_Alarms_${dateISO}.ics`;
+    const nativeExport =
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.NativeFileExport;
+
+    if (nativeExport) {
+      const b64 = btoa(unescape(encodeURIComponent(ics)));
+      nativeExport.saveAndShareFile({
+        fileName,
+        mimeType: 'text/calendar',
+        base64: b64,
+        title: `Brumby's Alarms ${dateISO}`,
+        share: true,
+      }).catch(() => {});
+      return;
+    }
+
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Brumbys_Alarms_${dateISO}.ics`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

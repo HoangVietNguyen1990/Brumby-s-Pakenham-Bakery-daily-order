@@ -5,11 +5,12 @@ const root = path.resolve(__dirname, '..');
 const javaDstDir = path.join(root, 'android', 'app', 'src', 'main', 'java', 'au', 'com', 'brumbys', 'pakenham', 'orders');
 fs.mkdirSync(javaDstDir, { recursive: true });
 
-// 1. Copy native Java alarm, BLE printer & MainActivity files
+// 1. Copy native Java alarm, BLE printer, file export & MainActivity files
 const javaFiles = [
   'MainActivity.java',
   'OrderAlarmPlugin.java',
   'NiimbotBlePlugin.java',
+  'NativeFileExportPlugin.java',
   'AlarmReceiver.java',
   'AlarmRingerService.java',
 ];

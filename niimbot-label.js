@@ -555,6 +555,27 @@
 
   async function shareOrDownloadLabelPng(canvas, orderNo, sizeKey = '50x30') {
     const fileName = `Label_${orderNo || 'Order'}_${sizeKey}.png`;
+
+    const nativeExport =
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.NativeFileExport;
+
+    if (nativeExport) {
+      const dataUrl = canvas.toDataURL('image/png');
+      const base64 = dataUrl.split(',')[1] || '';
+      await nativeExport.saveAndShareFile({
+        fileName,
+        mimeType: 'image/png',
+        base64,
+        title: `Brumby's Label ${orderNo}`,
+        share: true,
+      });
+      return 'shared';
+    }
+
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw new Error('Could not generate PNG image.');
 

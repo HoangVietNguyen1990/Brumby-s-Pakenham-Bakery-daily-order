@@ -2402,13 +2402,40 @@
     wsProds['!cols'] = [{ wch: 34 }, { wch: 16 }];
     XLSX.utils.book_append_sheet(wb, wsProds, 'Products');
 
-    const fileName = 'orders_database.xlsx';
-    const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    const blob = new Blob([wbOut], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+    const fileName = `orders_database_${getTodayISO(0)}.xlsx`;
+    const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-    // Prefer native Mobile Share Sheet if available
+    // 1. Native Android APK (Capacitor): save directly to Downloads/ + open Android Share Sheet
+    const nativeExport =
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.NativeFileExport;
+
+    if (nativeExport) {
+      try {
+        const base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+        const res = await nativeExport.saveAndShareFile({
+          fileName,
+          mimeType,
+          base64,
+          title: "Brumby's Bakery Orders Database",
+          share: true,
+        });
+        markSynced();
+        showToast(`Saved to ${(res && res.savedLocation) || 'Downloads/' + fileName}`);
+        return;
+      } catch (err) {
+        showToast(`Export failed: ${(err && err.message) || err}`);
+        return;
+      }
+    }
+
+    const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbOut], { type: mimeType });
+
+    // 2. Prefer native Mobile Share Sheet if available (Web browsers)
     if (navigator.canShare) {
       try {
         const file = new File([blob], fileName, { type: blob.type });
@@ -2418,7 +2445,7 @@
             title: "Brumby's Bakery Orders Database",
           });
           markSynced();
-          showToast('Shared orders_database.xlsx');
+          showToast(`Shared ${fileName}`);
           return;
         }
       } catch (err) {
@@ -2426,7 +2453,7 @@
       }
     }
 
-    // Standard download fallback
+    // 3. Standard browser download fallback
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -2437,7 +2464,7 @@
     URL.revokeObjectURL(url);
 
     markSynced();
-    showToast('Exported orders_database.xlsx');
+    showToast(`Exported ${fileName}`);
   }
 
   function handleImportExcel(file) {
