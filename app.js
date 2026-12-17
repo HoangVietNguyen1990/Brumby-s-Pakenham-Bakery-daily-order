@@ -2467,6 +2467,95 @@
     showToast(`Exported ${fileName}`);
   }
 
+  async function handleFullBackupJson() {
+    const payload = {
+      app: 'brumbys-pakenham-daily-order',
+      version: '1.2.0',
+      exportedAt: new Date().toISOString(),
+      orders: state.orders,
+      products: state.products,
+      nextOrderSeq: state.nextOrderSeq,
+      alarmEnabled: window.OrderAlarm ? window.OrderAlarm.isEnabled() : true,
+    };
+    const jsonStr = JSON.stringify(payload, null, 2);
+    const fileName = `brumbys_full_backup_${getTodayISO(0)}.json`;
+
+    const nativeExport =
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.NativeFileExport;
+
+    if (nativeExport) {
+      try {
+        const base64 = btoa(unescape(encodeURIComponent(jsonStr)));
+        const res = await nativeExport.saveAndShareFile({
+          fileName,
+          mimeType: 'application/json',
+          base64,
+          title: "Brumby's Orders Full Backup",
+          share: true,
+        });
+        showToast(`Backup saved to ${(res && res.savedLocation) || 'Downloads/' + fileName}`);
+        return;
+      } catch (err) {
+        showToast(`Backup failed: ${(err && err.message) || err}`);
+        return;
+      }
+    }
+
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`Saved ${fileName}`);
+  }
+
+  function handleRestoreBackupJson(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(String(ev.target.result || '{}'));
+        if (!Array.isArray(data.orders)) {
+          showToast('Invalid backup file (missing orders array).');
+          return;
+        }
+        const ok = window.confirm(
+          `Restore full backup (${data.orders.length} orders, ${(data.products || []).length} products)? This will replace current orders on this device.`
+        );
+        if (!ok) return;
+
+        state.orders = data.orders;
+        if (Array.isArray(data.products) && data.products.length > 0) {
+          state.products = data.products;
+        }
+        if (typeof data.nextOrderSeq === 'number' && data.nextOrderSeq > 0) {
+          state.nextOrderSeq = data.nextOrderSeq;
+        }
+        persistOrders(false);
+        persistProducts(false);
+        if (window.OrderAlarm && typeof data.alarmEnabled === 'boolean') {
+          window.OrderAlarm.setEnabled(data.alarmEnabled);
+        }
+        renderOrdersTab();
+        renderProductsTab();
+        renderDbTab();
+        renderHomeOrdersBanner();
+        showToast(`Restored ${state.orders.length} order(s) from backup!`);
+      } catch (err) {
+        showToast(`Restore failed: ${(err && err.message) || 'Invalid JSON'}`);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function handleImportExcel(file) {
     if (!file) return;
     if (typeof XLSX === 'undefined') {
@@ -2893,6 +2982,18 @@
       handleImportExcel(e.target.files[0]);
       e.target.value = '';
     });
+    const btnBackupJson = document.getElementById('btn-backup-json');
+    if (btnBackupJson) btnBackupJson.addEventListener('click', handleFullBackupJson);
+    const btnRestoreJson = document.getElementById('btn-restore-json');
+    const jsonBackupInput = document.getElementById('json-backup-input');
+    if (btnRestoreJson && jsonBackupInput) {
+      btnRestoreJson.addEventListener('click', () => jsonBackupInput.click());
+      jsonBackupInput.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) handleRestoreBackupJson(f);
+        e.target.value = '';
+      });
+    }
     document.getElementById('btn-load-demo').addEventListener('click', loadDemoOrders);
     document.getElementById('btn-clear-orders').addEventListener('click', () => {
       if (confirm('Clear ALL orders stored on this phone? Make sure you exported Excel first!')) {

@@ -106,3 +106,65 @@ if (fs.existsSync(srcAndroidIcons)) {
   );
   console.log('Replaced Android launcher icons with Brumby\'s Orders 3D logo.');
 }
+
+// 4. Patch android/app/build.gradle for Versioned Releases, Release Keystore Signing & Parallel Beta App
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const baseVersion = pkg.version || '1.0.0';
+const isBeta = String(process.env.BUILD_CHANNEL || '').toLowerCase() === 'beta';
+const [maj = 1, min = 0, pat = 0] = baseVersion.split('.').map(n => parseInt(n, 10) || 0);
+const computedCode = maj * 10000 + min * 100 + pat;
+const versionCode = parseInt(process.env.ANDROID_VERSION_CODE || '', 10) || computedCode;
+const versionName = isBeta ? `${baseVersion}-beta` : baseVersion;
+
+const gradlePath = path.join(root, 'android', 'app', 'build.gradle');
+if (fs.existsSync(gradlePath)) {
+  let gradle = fs.readFileSync(gradlePath, 'utf8');
+
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
+
+  if (isBeta) {
+    gradle = gradle.replace(
+      /applicationId\s+"([^"]+)"/,
+      (m, id) => `applicationId "${id.endsWith('.beta') ? id : id + '.beta'}"`
+    );
+    const stringsPath = path.join(resDir, 'values', 'strings.xml');
+    if (fs.existsSync(stringsPath)) {
+      let stringsXml = fs.readFileSync(stringsPath, 'utf8');
+      stringsXml = stringsXml.replace(
+        /<string name="app_name">([^<]+)<\/string>/,
+        '<string name="app_name">$1 BETA</string>'
+      );
+      stringsXml = stringsXml.replace(
+        /<string name="title_activity_main">([^<]+)<\/string>/,
+        '<string name="title_activity_main">$1 BETA</string>'
+      );
+      fs.writeFileSync(stringsPath, stringsXml, 'utf8');
+    }
+  }
+
+  // Inject signingConfigs.release reading from environment variables (GitHub Secrets)
+  if (!gradle.includes('signingConfigs {')) {
+    // Patch buildTypes.release FIRST so we never match signingConfigs.release
+    gradle = gradle.replace(
+      /buildTypes\s*\{\s*release\s*\{/,
+      `buildTypes {\n        release {\n            if (System.getenv("ANDROID_KEYSTORE_PATH")) {\n                signingConfig signingConfigs.release\n            }`
+    );
+    const signingBlock = `signingConfigs {
+        release {
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {`;
+    gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
+  }
+
+  fs.writeFileSync(gradlePath, gradle, 'utf8');
+  console.log(`Configured build.gradle: versionName=${versionName}, versionCode=${versionCode}, beta=${isBeta}`);
+}

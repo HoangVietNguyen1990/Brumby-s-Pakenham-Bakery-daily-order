@@ -280,7 +280,7 @@
 
         <!-- Database Overview Card -->
         <div class="card">
-          <div class="card-eyebrow">DATABASE OVERVIEW</div>
+          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.2.0</span></div>
           <div class="db-filename">orders_database.xlsx</div>
           <div class="stats-grid-3">
             <div class="stat-box">
@@ -313,6 +313,11 @@
           <input id="excel-file-input" type="file" accept=".xlsx,.xls" class="hidden" />
 
           <div class="db-secondary-actions">
+            <button type="button" id="btn-backup-json" class="text-link">Full Backup (.json)</button>
+            <button type="button" id="btn-restore-json" class="text-link">Restore Backup</button>
+            <input id="json-backup-input" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+          <div class="db-secondary-actions" style="margin-top:6px;">
             <button type="button" id="btn-load-demo" class="text-link">Load Demo Orders</button>
             <button type="button" id="btn-clear-orders" class="text-link-danger">Clear All Orders</button>
           </div>
