@@ -69,6 +69,7 @@ import java.util.concurrent.atomic.AtomicReference;
         )
     }
 )
+@SuppressLint("MissingPermission")
 public class NiimbotBlePlugin extends Plugin {
     private static final String TAG = "NiimbotBlePlugin";
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
@@ -530,7 +531,7 @@ public class NiimbotBlePlugin extends Plugin {
         final AtomicBoolean attemptFinished = new AtomicBoolean(false);
         final AtomicBoolean servicesStarted = new AtomicBoolean(false);
 
-        Log.i(TAG, "Connecting to " + label + " (" + device.getAddress() + ") — attempt " + attempt + "/" + MAX_CONNECT_ATTEMPTS);
+        Log.i(TAG, "Connecting to " + label + " (" + device.getAddress() + ") - attempt " + attempt + "/" + MAX_CONNECT_ATTEMPTS);
 
         // Watchdog timer so an unresponsive GATT attempt retries cleanly
         pendingTimeoutRunnable = () -> {

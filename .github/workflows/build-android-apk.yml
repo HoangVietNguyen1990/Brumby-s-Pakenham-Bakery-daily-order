@@ -87,11 +87,18 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -o pipefail
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            ./gradlew assembleRelease
+            if ! ./gradlew assembleRelease 2>&1 | tee build.log; then
+              grep -E "error:|FAILURE:|What went wrong|Execution failed|MissingPermission|Exception" build.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
             cp app/build/outputs/apk/release/app-release.apk ../built.apk
           else
-            ./gradlew assembleDebug
+            if ! ./gradlew assembleDebug 2>&1 | tee build.log; then
+              grep -E "error:|FAILURE:|What went wrong|Execution failed|MissingPermission|Exception" build.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
             cp app/build/outputs/apk/debug/app-debug.apk ../built.apk
           fi
 
