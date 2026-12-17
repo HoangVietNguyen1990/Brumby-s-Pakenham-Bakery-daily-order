@@ -586,51 +586,69 @@
   }
 
   // =========================================================
-  // TAB 1: NEW ORDER & INLINE AUTOCOMPLETE
+  // TAB 1: NEW ORDER & STAFF PIN VERIFICATION
   // =========================================================
-  function renderStaffDropdown() {
-    const select = document.getElementById('taken-by');
-    const customInput = document.getElementById('taken-by-custom');
-    const savedLast = localStorage.getItem(STORAGE_KEYS.STAFF) || '';
+  const STAFF_PIN_MAP = {
+    '2113': 'Aimi',
+    '6918': 'Ainsley Mactier',
+    '2804': 'Amy',
+    '4862': 'Anastasia',
+    '9668': 'Aroha',
+    '5109': 'Elizabeth',
+    '6102': 'Jack',
+    '5200': 'Jane',
+    '2848': 'Jude',
+    '8367': 'Milana',
+    '1711': 'Olivia',
+    '7772': 'Robert',
+    '6085': 'Shaelyn',
+    '3523': 'Stella',
+    '3595': 'Viet',
+    '3266': 'Violet',
+  };
 
-    select.innerHTML = '<option value="">Select staff member...</option>';
+  function resolveStaffByPin(rawPin) {
+    const clean = String(rawPin || '').replace(/\D/g, '').trim();
+    return STAFF_PIN_MAP[clean] || '';
+  }
 
-    const teamOrder = ['Service Staff', 'Store Owners', 'Bakery Staff'];
-    for (const team of teamOrder) {
-      const members = ROSTER_STAFF.filter(s => s.team === team);
-      if (!members.length) continue;
-      const grp = document.createElement('optgroup');
-      grp.label = team;
-      for (const m of members) {
-        const opt = document.createElement('option');
-        opt.value = m.name;
-        opt.textContent = m.name;
-        grp.appendChild(opt);
-      }
-      select.appendChild(grp);
+  function updateStaffPinBadge(inputEl, badgeEl) {
+    if (!inputEl || !badgeEl) return '';
+    const digits = inputEl.value.replace(/\D/g, '').slice(0, 4);
+    if (inputEl.value !== digits) inputEl.value = digits;
+    inputEl.classList.remove('invalid');
+
+    if (!digits) {
+      badgeEl.className = 'staff-pin-status hidden';
+      badgeEl.textContent = '';
+      return '';
     }
-
-    const otherOpt = document.createElement('option');
-    otherOpt.value = '__other__';
-    otherOpt.textContent = 'Other (Type name)...';
-    select.appendChild(otherOpt);
-
-    if (savedLast && ROSTER_STAFF.some(s => s.name === savedLast)) {
-      select.value = savedLast;
+    const staffName = STAFF_PIN_MAP[digits] || '';
+    if (staffName) {
+      badgeEl.className = 'staff-pin-status valid';
+      badgeEl.textContent = `✓ ${staffName}`;
+      return staffName;
     }
+    if (digits.length === 4) {
+      badgeEl.className = 'staff-pin-status invalid';
+      badgeEl.textContent = '✗ Invalid PIN';
+    } else {
+      badgeEl.className = 'staff-pin-status hidden';
+      badgeEl.textContent = '';
+    }
+    return '';
+  }
 
-    select.addEventListener('change', () => {
-      select.classList.remove('invalid');
-      const isOther = select.value === '__other__';
-      customInput.classList.toggle('hidden', !isOther);
-      if (isOther) {
-        customInput.focus();
-      } else if (select.value) {
-        localStorage.setItem(STORAGE_KEYS.STAFF, select.value);
-      }
-    });
-
-    customInput.addEventListener('input', () => customInput.classList.remove('invalid'));
+  function initStaffPinInput() {
+    const pinInput = document.getElementById('staff-pin');
+    const pinStatus = document.getElementById('staff-pin-status');
+    if (!pinInput) return;
+    pinInput.value = '';
+    if (pinStatus) {
+      pinStatus.className = 'staff-pin-status hidden';
+      pinStatus.textContent = '';
+    }
+    pinInput.addEventListener('input', () => updateStaffPinBadge(pinInput, pinStatus));
   }
 
   function createOrderItemRow(qtyVal = '', prodVal = '', unitVal = 'Each', optionVal = '') {
@@ -968,18 +986,19 @@
     const phoneEl = document.getElementById('cust-phone');
     const dateEl = document.getElementById('delivery-date');
     const timeEl = document.getElementById('delivery-time');
-    const takenByEl = document.getElementById('taken-by');
-    const takenByCustomEl = document.getElementById('taken-by-custom');
+    const staffPinEl = document.getElementById('staff-pin');
+    const staffPinStatusEl = document.getElementById('staff-pin-status');
     const discountEl = document.getElementById('order-discount');
     const payCycleEl = document.getElementById('btn-pay-status');
     const notesEl = document.getElementById('order-notes');
 
-    [custNameEl, phoneEl, dateEl, timeEl, takenByEl, takenByCustomEl, payCycleEl].forEach(el => {
+    [custNameEl, phoneEl, dateEl, timeEl, staffPinEl, payCycleEl].forEach(el => {
       if (el) el.classList.remove('invalid');
     });
 
-    const isOtherStaff = takenByEl.value === '__other__';
-    const resolvedStaff = isOtherStaff ? takenByCustomEl.value.trim() : takenByEl.value.trim();
+    const rawPin = staffPinEl ? staffPinEl.value.replace(/\D/g, '').trim() : '';
+    const resolvedStaff = resolveStaffByPin(rawPin);
+    const invalidPinEntered = rawPin.length > 0 && !resolvedStaff;
     const orderTotal = 0;
     const rawDisc = discountEl ? parseFloat(discountEl.value) : NaN;
     const discount = Number.isFinite(rawDisc) && rawDisc > 0 ? `${Math.min(100, Math.round(rawDisc))}%` : '';
@@ -989,9 +1008,15 @@
     if (!phoneEl.value.trim()) { phoneEl.classList.add('invalid'); missing.push('Phone'); }
     if (!dateEl.value) { dateEl.classList.add('invalid'); missing.push('Delivery Date'); }
     if (!timeEl.value) { timeEl.classList.add('invalid'); missing.push('Delivery Time'); }
-    if (!resolvedStaff) {
-      (isOtherStaff ? takenByCustomEl : takenByEl).classList.add('invalid');
-      missing.push('Order Taken By');
+    if (!rawPin) {
+      if (staffPinEl) staffPinEl.classList.add('invalid');
+      missing.push('Staff PIN');
+    } else if (invalidPinEntered) {
+      if (staffPinEl) staffPinEl.classList.add('invalid');
+      if (staffPinStatusEl) {
+        staffPinStatusEl.className = 'staff-pin-status invalid';
+        staffPinStatusEl.textContent = '✗ Invalid PIN';
+      }
     }
     if (state.newOrderPaid === null) {
       if (payCycleEl) payCycleEl.classList.add('invalid');
@@ -1044,6 +1069,12 @@
       errBox.classList.remove('hidden');
       return;
     }
+    if (invalidPinEntered) {
+      errBox.textContent = 'Invalid Staff PIN. Please enter your 4-digit staff PIN to save this order.';
+      errBox.classList.remove('hidden');
+      if (staffPinEl) staffPinEl.focus();
+      return;
+    }
     if (itemError) {
       errBox.textContent = 'Please check item rows — each item needs both a quantity (≥ 1) and a product name.';
       errBox.classList.remove('hidden');
@@ -1061,7 +1092,6 @@
       customerName: custNameEl.value.trim(),
       phone: phoneEl.value.trim(),
       takenBy: resolvedStaff,
-      isOtherStaff,
       orderTotal,
       discount,
       paid: state.newOrderPaid,
@@ -1095,13 +1125,14 @@
       state.orders.push(newOrder);
       persistOrders(true);
 
-      if (!approvedDraft.isOtherStaff && approvedDraft.takenBy) {
-        localStorage.setItem(STORAGE_KEYS.STAFF, approvedDraft.takenBy);
-      }
-
-      // Reset customer fields & 4 rows
+      // Reset customer fields, Staff PIN & 4 rows
       custNameEl.value = '';
       phoneEl.value = '';
+      if (staffPinEl) staffPinEl.value = '';
+      if (staffPinStatusEl) {
+        staffPinStatusEl.className = 'staff-pin-status hidden';
+        staffPinStatusEl.textContent = '';
+      }
       if (discountEl) discountEl.value = '';
       notesEl.value = '';
       setNewOrderPaidUI(null);
@@ -1601,11 +1632,6 @@
     const order = state.orders.find(o => o.orderNo === orderNo);
     if (!order) return;
 
-    const staffOptionsHtml = ROSTER_STAFF.map(s =>
-      `<option value="${escapeHtml(s.name)}" ${order.takenBy === s.name ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.team)})</option>`
-    ).join('');
-    const customStaff = !ROSTER_STAFF.some(s => s.name === order.takenBy);
-
     const sheet = openModal(`
       <div class="modal-header">
         <h2 class="modal-title">Edit ${escapeHtml(order.orderNo)}</h2>
@@ -1651,12 +1677,11 @@
       </div>
 
       <div class="field">
-        <label>Order Taken By *</label>
-        <select id="edit-taken-by">
-          ${staffOptionsHtml}
-          <option value="__other__" ${customStaff ? 'selected' : ''}>Other...</option>
-        </select>
-        <input id="edit-taken-by-custom" type="text" class="${customStaff ? '' : 'hidden'}" value="${customStaff ? escapeHtml(order.takenBy) : ''}" placeholder="Enter staff name..." />
+        <label>Order Taken By: <strong>${escapeHtml(order.takenBy || '—')}</strong> (Enter Staff PIN to change)</label>
+        <div class="staff-pin-row">
+          <input id="edit-staff-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Leave blank to keep current staff..." autocomplete="off" />
+          <span id="edit-staff-pin-status" class="staff-pin-status hidden"></span>
+        </div>
       </div>
 
       <div class="field">
@@ -1688,12 +1713,12 @@
       });
     });
 
-    const editStaffSel = sheet.querySelector('#edit-taken-by');
-    const editStaffCust = sheet.querySelector('#edit-taken-by-custom');
+    const editPinInput = sheet.querySelector('#edit-staff-pin');
+    const editPinStatus = sheet.querySelector('#edit-staff-pin-status');
     populateTimeSelects(sheet.querySelector('#edit-hour'), sheet.querySelector('#edit-min'), order.deliveryTime || '09:00');
-    editStaffSel.addEventListener('change', () => {
-      editStaffCust.classList.toggle('hidden', editStaffSel.value !== '__other__');
-    });
+    if (editPinInput) {
+      editPinInput.addEventListener('input', () => updateStaffPinBadge(editPinInput, editPinStatus));
+    }
 
     const editList = sheet.querySelector('#edit-items-list');
     (order.items || []).forEach(it => {
@@ -1729,11 +1754,21 @@
       const newDate = sheet.querySelector('#edit-date').value;
       const newTime = `${sheet.querySelector('#edit-hour').value}:${sheet.querySelector('#edit-min').value}`;
       const newDiscount = sheet.querySelector('#edit-discount').value.trim();
-      const newStaff = editStaffSel.value === '__other__' ? editStaffCust.value.trim() : editStaffSel.value;
+      const editPinRaw = editPinInput ? editPinInput.value.replace(/\D/g, '').trim() : '';
+      let newStaff = order.takenBy || '';
+      if (editPinRaw) {
+        const matched = resolveStaffByPin(editPinRaw);
+        if (!matched) {
+          showToast('Invalid Staff PIN. Enter a valid 4-digit PIN or leave blank.');
+          if (editPinInput) editPinInput.focus();
+          return;
+        }
+        newStaff = matched;
+      }
       const newNotes = sheet.querySelector('#edit-notes').value.trim();
 
       if (!newName || !newPhone || !newDate || !newTime || !newStaff) {
-        showToast('Please fill in all required fields.');
+        showToast('Please fill in all required fields (enter Staff PIN if missing).');
         return;
       }
 
@@ -2470,7 +2505,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.2.0',
+      version: '1.2.1',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -2844,7 +2879,7 @@
     const printDateInit = document.getElementById('print-date-picker');
     if (printDateInit) printDateInit.value = state.selectedDate;
 
-    renderStaffDropdown();
+    initStaffPinInput();
     resetOrderRows();
     updateHeaderAndBadges();
 

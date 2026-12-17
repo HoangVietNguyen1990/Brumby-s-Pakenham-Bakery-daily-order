@@ -81,11 +81,20 @@
             </div>
 
             <div class="field">
-              <label for="taken-by">Order Taken By <span class="req">*</span></label>
-              <select id="taken-by" required>
-                <option value="">Select staff member...</option>
-              </select>
-              <input id="taken-by-custom" type="text" class="hidden" placeholder="Enter staff name..." autocomplete="off" />
+              <label for="staff-pin">Staff PIN <span class="req">*</span></label>
+              <div class="staff-pin-row">
+                <input
+                  id="staff-pin"
+                  type="password"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="4"
+                  placeholder="Enter 4-digit Staff PIN..."
+                  autocomplete="off"
+                  required
+                />
+                <span id="staff-pin-status" class="staff-pin-status hidden"></span>
+              </div>
             </div>
 
             <div class="field-grid-2">
@@ -280,7 +289,7 @@
 
         <!-- Database Overview Card -->
         <div class="card">
-          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.2.0</span></div>
+          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.2.1</span></div>
           <div class="db-filename">orders_database.xlsx</div>
           <div class="stats-grid-3">
             <div class="stat-box">

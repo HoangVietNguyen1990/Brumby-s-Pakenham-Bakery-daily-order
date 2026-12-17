@@ -2285,3 +2285,38 @@ textarea {
   background: #C98A1E;
   margin-top: 14px;
 }
+
+/* Staff PIN Input Row & Live Verification Badge */
+.staff-pin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-pin-row input {
+  flex: 1;
+  min-width: 0;
+  letter-spacing: 0.22em;
+  font-weight: 700;
+}
+
+.staff-pin-status {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+
+.staff-pin-status.valid {
+  background: #E8F3E1;
+  color: #2E6118;
+  border: 1px solid #B7D9A4;
+}
+
+.staff-pin-status.invalid {
+  background: #FDECEB;
+  color: #B42318;
+  border: 1px solid #F5C2BE;
+}
