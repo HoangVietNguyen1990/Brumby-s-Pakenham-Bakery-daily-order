@@ -49,6 +49,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(
     name = "NiimbotBle",
@@ -214,6 +215,7 @@ public class NiimbotBlePlugin extends Plugin {
             || up.contains("NIIMBOT");
     }
 
+    @SuppressLint("MissingPermission")
     private String resolveScanDeviceName(BluetoothDevice device, ScanResult result) {
         String name = null;
         if (result != null && result.getScanRecord() != null) {
@@ -244,10 +246,11 @@ public class NiimbotBlePlugin extends Plugin {
 
         final List<BluetoothDevice> orderedDevices = new ArrayList<>();
         final List<String> displayLabels = new ArrayList<>();
-        final ArrayAdapter<String>[] listAdapterRef = new ArrayAdapter[1];
+        final AtomicReference<ArrayAdapter<String>> listAdapterRef = new AtomicReference<>();
 
         Runnable refreshPickerList = () -> {
-            if (listAdapterRef[0] == null) return;
+            ArrayAdapter<String> adapterRef = listAdapterRef.get();
+            if (adapterRef == null) return;
             orderedDevices.clear();
             displayLabels.clear();
 
@@ -272,7 +275,7 @@ public class NiimbotBlePlugin extends Plugin {
             if (displayLabels.isEmpty()) {
                 displayLabels.add("Scanning for Niimbot B1 (make sure printer is ON)...");
             }
-            listAdapterRef[0].notifyDataSetChanged();
+            adapterRef.notifyDataSetChanged();
         };
 
         Runnable showPickerDialog = () -> {
@@ -289,7 +292,7 @@ public class NiimbotBlePlugin extends Plugin {
                 android.R.layout.simple_list_item_1,
                 displayLabels
             );
-            listAdapterRef[0] = listAdapter;
+            listAdapterRef.set(listAdapter);
             refreshPickerList.run();
 
             ListView listView = new ListView(getActivity());
@@ -487,6 +490,7 @@ public class NiimbotBlePlugin extends Plugin {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private void closeGattSilently(BluetoothGatt gatt, boolean refreshCache) {
         if (gatt == null) return;
         if (refreshCache) {
