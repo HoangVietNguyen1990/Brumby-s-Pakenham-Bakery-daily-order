@@ -2339,7 +2339,7 @@
           const labelHtml = showFamilyHeader && r.toppingLabel
             ? `<span class="baker-topping-pill ${pillCls}">${escapeHtml(r.toppingLabel)}</span><span class="baker-prod-name" style="display:inline;font-weight:700;">${escapeHtml(r.variantDisplay.replace(r.toppingLabel, '').trim() || familyName)}</span>`
             : `<div class="baker-prod-name">${escapeHtml(showFamilyHeader ? r.variantDisplay : r.name)}</div>`;
-          const mixNoteHtml = r.hasMixSplit ? `<div class="baker-mix-note">Includes split from Mix (50% Plain / 25% Sesame / 25% Poppy)</div>` : '';
+          const mixNoteHtml = '';
 
           html += `<div class="baker-row ${showFamilyHeader ? 'is-subrow' : ''} ${isExpanded ? 'expanded' : ''}" data-baker-key="${escapeHtml(r.key)}">`;
           if (isSplit) {
