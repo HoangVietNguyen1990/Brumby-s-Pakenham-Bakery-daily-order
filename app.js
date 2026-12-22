@@ -2268,22 +2268,16 @@
     document.getElementById('baker-after-qty').textContent = `${summary.afterQty} pcs`;
     document.getElementById('baker-after-orders').textContent = `${summary.afterOrders} ${summary.afterOrders === 1 ? 'order' : 'orders'}`;
 
-    document.querySelectorAll('#baker-filter-pills .pill-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.bakerFilter === state.bakerFilter);
-    });
-
     const container = document.getElementById('baker-table-container');
-    let filteredRows = summary.rows;
-    if (state.bakerFilter === 'before') filteredRows = summary.rows.filter(r => r.before > 0);
-    if (state.bakerFilter === 'after') filteredRows = summary.rows.filter(r => r.after > 0);
+    const filteredRows = summary.rows;
 
     if (filteredRows.length === 0) {
-      container.innerHTML = `<div class="empty-state">No bakery items scheduled for this selection on <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.</div>`;
+      container.innerHTML = `<div class="empty-state">No bakery items scheduled for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.</div>`;
       return;
     }
 
-    const isSplit = state.bakerFilter === 'split';
-    const getRowVal = (r) => state.bakerFilter === 'before' ? r.before : (state.bakerFilter === 'after' ? r.after : r.total);
+    const isSplit = true;
+    const getRowVal = (r) => r.total;
 
     // Group rows by Category -> Family so Dinner Roll Plain/Sesame/Poppy stay tightly grouped
     const catMap = new Map();
@@ -2338,11 +2332,7 @@
 
         for (const r of famRows) {
           const isExpanded = state.expandedBakerProducts.has(r.key);
-          const relevantRefs = r.orderRefs.filter(ref => {
-            if (state.bakerFilter === 'before') return ref.isBefore11;
-            if (state.bakerFilter === 'after') return !ref.isBefore11;
-            return true;
-          });
+          const relevantRefs = r.orderRefs;
           const refsText = relevantRefs.map(ref => ref.text).join(' · ');
 
           const pillCls = ['plain', 'sesame', 'poppy'].includes(r.toppingKey) ? r.toppingKey : 'other';
