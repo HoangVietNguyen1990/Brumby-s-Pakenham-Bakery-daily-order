@@ -16,7 +16,7 @@ const SYNC_KEY = 'brumbys-pakenham-2026';
 const ORDERS_HEADERS = [
   'Order_No', 'Delivery_Date', 'Delivery_Time', 'Customer_Name', 'Phone',
   'Taken_By', 'Discount', 'Paid', 'Early_Approved', 'In_Picking',
-  'Total_Qty', 'Notes', 'Created_At', 'Updated_At', 'Items_JSON'
+  'Total_Qty', 'Notes', 'Created_At', 'Updated_At', 'Items_JSON', 'Delivered'
 ];
 
 const ITEMS_HEADERS = [
@@ -132,7 +132,8 @@ function readAllOrders(ss) {
       notes: String(r[11] || '').trim(),
       createdAt: String(r[12] || ''),
       updatedAt: String(r[13] || ''),
-      items: Array.isArray(items) ? items : []
+      items: Array.isArray(items) ? items : [],
+      delivered: String(r[15] || '').toUpperCase() === 'YES'
     });
   }
   return orders;
@@ -190,7 +191,8 @@ function writeOrdersAndItems(ss, ordersMap) {
       o.notes || '',
       o.createdAt || '',
       o.updatedAt || new Date().toISOString(),
-      JSON.stringify(items)
+      JSON.stringify(items),
+      o.delivered ? 'YES' : 'NO'
     ]);
 
     for (let j = 0; j < items.length; j++) {

@@ -79,7 +79,7 @@
   const state = {
     activeTab: 'new',
     ordersMode: 'staff',       // 'staff' | 'baker'
-    staffSubTab: 'all',        // 'all' | 'picking' | 'ready'
+    staffSubTab: 'all',        // 'all' | 'picking' | 'ready' | 'done'
     newOrderPaid: null,        // null = unselected (required), true = Paid, false = Not Paid
     bakerFilter: 'split',      // 'split' | 'before' | 'after'
     printMode: 'staff',        // 'staff' | 'baker'
@@ -95,13 +95,18 @@
     expandedBakerProducts: new Set(),
   };
 
+  function isOrderDone(o) {
+    return !!(o && o.delivered);
+  }
+
   function isOrderReady(o) {
+    if (isOrderDone(o)) return false;
     const items = o && Array.isArray(o.items) ? o.items : [];
     return items.length > 0 && items.every(i => !!i.picked);
   }
 
   function isOrderInPicking(o) {
-    if (isOrderReady(o)) return false;
+    if (isOrderDone(o) || isOrderReady(o)) return false;
     const items = o && Array.isArray(o.items) ? o.items : [];
     return !!o.inPicking || items.some(i => !!i.picked);
   }
@@ -1308,32 +1313,50 @@
     updateHeaderAndBadges();
   }
 
+  function markOrderDelivered(orderNo, delivered = true) {
+    const order = state.orders.find(o => o.orderNo === orderNo);
+    if (!order) return;
+    order.delivered = !!delivered;
+    order.deliveredAt = delivered ? nowTimestamp() : '';
+    if (delivered) order.inPicking = false;
+    persistOrders(true);
+    if (window.DriveSync) window.DriveSync.queueUpsert(order);
+    state.staffSubTab = delivered ? 'done' : 'ready';
+    renderOrdersTab();
+    showToast(delivered ? `${orderNo} delivered — moved to Done!` : `${orderNo} moved back to Ready`);
+  }
+
   function renderStaffMode(allDayOrders) {
     const container = document.getElementById('staff-mode-view');
 
     const pickingOrders = allDayOrders.filter(isOrderInPicking);
     const readyOrders = allDayOrders.filter(isOrderReady);
+    const doneOrders = allDayOrders.filter(isOrderDone);
 
-    // Update 3-step arrow counts & active state
+    // Update Overview + 3-step workflow counts & active state
     document.getElementById('count-subtab-all').textContent = String(allDayOrders.length);
     document.getElementById('count-subtab-picking').textContent = String(pickingOrders.length);
     document.getElementById('count-subtab-ready').textContent = String(readyOrders.length);
+    const doneCountEl = document.getElementById('count-subtab-done');
+    if (doneCountEl) doneCountEl.textContent = String(doneOrders.length);
 
-    document.querySelectorAll('#staff-subtabs .arrow-tab').forEach(btn => {
+    document.querySelectorAll('#staff-subtabs [data-subtab]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.subtab === state.staffSubTab);
     });
 
     let orders = allDayOrders;
     if (state.staffSubTab === 'picking') orders = pickingOrders;
     else if (state.staffSubTab === 'ready') orders = readyOrders;
+    else if (state.staffSubTab === 'done') orders = doneOrders;
 
     if (orders.length === 0) {
       const emptyMsgs = {
         all: `No orders found for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.`,
-        picking: `No orders currently in <strong>Picking</strong>. Tap any orange order in <strong>All Orders</strong> to start picking.`,
-        ready: `No completed orders yet. Check off all items in <strong>Picking</strong> to move an order here.`,
+        picking: `No orders currently in <strong>1. Picking</strong>. Tap any orange order in <strong>All Orders</strong> to start picking.`,
+        ready: `No orders waiting in <strong>2. Ready</strong>. Check off all items in <strong>Picking</strong> to move an order here.`,
+        done: `No delivered orders yet in <strong>3. Done</strong>. Tap <strong>✓ Deliver</strong> on any Ready order once the customer picks it up.`,
       };
-      container.innerHTML = `<div class="empty-state">${emptyMsgs[state.staffSubTab]}</div>`;
+      container.innerHTML = `<div class="empty-state">${emptyMsgs[state.staffSubTab] || emptyMsgs.all}</div>`;
       return;
     }
 
@@ -1352,15 +1375,16 @@
       html += `<div class="hour-header"><span>${escapeHtml(hourLabel)}</span><span>${list.length} ${list.length === 1 ? 'order' : 'orders'}</span></div>`;
 
       for (const o of list) {
+        const done = isOrderDone(o);
         const ready = isOrderReady(o);
         const counts = getPickedCounts(o);
-        const statusClass = ready ? 'status-green' : 'status-orange';
-        const readinessLabel = ready
-          ? '✓ Ready'
-          : (counts.picked > 0 ? `${counts.picked}/${counts.total} Picked` : 'Not Picked');
+        const statusClass = done ? 'status-done' : (ready ? 'status-green' : 'status-orange');
+        const pillClass = done ? 'done' : (ready ? 'green' : 'orange');
+        const readinessLabel = done
+          ? '✓ Done'
+          : (ready ? '✓ Ready' : (counts.picked > 0 ? `${counts.picked}/${counts.total} Picked` : 'Not Picked'));
         const payClass = o.paid ? 'paid' : 'unpaid';
         const payLabel = o.paid ? 'Paid' : 'Not Paid';
-        const priceStr = formatMoney(o.orderTotal);
         const discStr = o.discount ? ` · Disc: ${o.discount}` : '';
         const cleanTel = String(o.phone || '').replace(/[^+\d]/g, '');
 
@@ -1381,12 +1405,16 @@
         } else {
           const itemsHtml = (o.items || [])
             .map(it => {
-              const mark = it.picked ? '✓ ' : '';
-              return `<li style="${it.picked ? 'color:var(--brand-green);' : ''}"><span class="order-item-qty">${mark}${it.quantity}×</span><span>${escapeHtml(formatItemDisplay(it))}</span></li>`;
+              const mark = (it.picked || done) ? '✓ ' : '';
+              return `<li style="${(it.picked || done) ? 'color:var(--brand-green);' : ''}"><span class="order-item-qty">${mark}${it.quantity}×</span><span>${escapeHtml(formatItemDisplay(it))}</span></li>`;
             })
             .join('');
           itemsSection = `<ul class="order-items-ul">${itemsHtml}</ul>`;
         }
+
+        const deliverBtnHtml = ready
+          ? `<button type="button" class="btn-card-deliver" data-deliver-order="${escapeHtml(o.orderNo)}">✓ Deliver</button>`
+          : '';
 
         html += `
           <article class="order-card clickable ${statusClass}" data-open-order="${escapeHtml(o.orderNo)}">
@@ -1394,7 +1422,7 @@
               <div class="order-id-time">
                 <span class="order-id-badge">${escapeHtml(o.orderNo)}</span>
                 <span class="order-time-txt">${escapeHtml(formatTime12h(o.deliveryTime))}</span>
-                <span class="readiness-pill ${ready ? 'green' : 'orange'}">${escapeHtml(readinessLabel)}</span>
+                <span class="readiness-pill ${pillClass}">${escapeHtml(readinessLabel)}</span>
               </div>
               <span class="pay-badge ${payClass}">${payLabel}${escapeHtml(discStr)}</span>
             </div>
@@ -1405,8 +1433,9 @@
             ${itemsSection}
             ${o.notes ? `<div class="order-note-box">Note: ${escapeHtml(o.notes)}</div>` : ''}
             <div class="order-card-actions">
-              <span class="order-staff-name">By ${escapeHtml(o.takenBy)}${o.earlyApproved ? ' · Sup. OK' : ''}</span>
+              <span class="order-staff-name">By ${escapeHtml(o.takenBy)}${o.earlyApproved ? ' · Sup. OK' : ''}${done && o.deliveredAt ? ' · Delivered' : ''}</span>
               <div class="card-btn-group">
+                ${deliverBtnHtml}
                 <button type="button" class="btn-card-label" data-label-order="${escapeHtml(o.orderNo)}">Label</button>
                 <button type="button" class="btn-card-edit" data-edit-order="${escapeHtml(o.orderNo)}">Edit</button>
                 <button type="button" class="btn-card-trash" data-delete-card-order="${escapeHtml(o.orderNo)}" aria-label="Delete ${escapeHtml(o.orderNo)}">
@@ -1434,6 +1463,14 @@
         const orderNo = el.dataset.quickPick;
         const idx = parseInt(el.dataset.itemIdx, 10);
         toggleOrderItemPicked(orderNo, idx, false);
+      });
+    });
+
+    // 1-tap Deliver button on Ready orders -> moves to Done
+    container.querySelectorAll('[data-deliver-order]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        markOrderDelivered(btn.dataset.deliverOrder, true);
       });
     });
 
@@ -1467,7 +1504,7 @@
         if (!order) return;
 
         // If clicking an Orange (unpicked) order in All Orders -> move to Picking tab & open Picking popup!
-        if (state.staffSubTab === 'all' && !isOrderReady(order)) {
+        if (state.staffSubTab === 'all' && !isOrderReady(order) && !isOrderDone(order)) {
           if (!order.inPicking) {
             order.inPicking = true;
             persistOrders(true);
@@ -1515,9 +1552,9 @@
     const order = state.orders.find(o => o.orderNo === orderNo);
     if (!order) return;
 
+    const done = isOrderDone(order);
     const ready = isOrderReady(order);
     const counts = getPickedCounts(order);
-    const priceStr = formatMoney(order.orderTotal);
     const cleanTel = String(order.phone || '').replace(/[^+\d]/g, '');
 
     const checklistHtml = (order.items || []).map((it, idx) => `
@@ -1530,12 +1567,20 @@
       </div>
     `).join('');
 
+    const popupPillCls = done ? 'done' : (ready ? 'green' : 'orange');
+    const popupPillLbl = done ? '✓ Done (Delivered)' : (ready ? '✓ Ready' : `${counts.picked}/${counts.total} Picked`);
+    const popupDeliverBtn = ready
+      ? `<button type="button" class="btn-primary" style="background:#2E7D32;" id="popup-btn-deliver">✓ Deliver Order (Customer Picked Up)</button>`
+      : (done
+        ? `<button type="button" class="btn-outline" id="popup-btn-undo-deliver">Undo Deliver (Move Back to Ready)</button>`
+        : '');
+
     const sheet = openModal(`
       <div class="modal-header">
         <div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="order-id-badge">${escapeHtml(order.orderNo)}</span>
-            <span class="readiness-pill ${ready ? 'green' : 'orange'}">${ready ? '✓ Ready' : `${counts.picked}/${counts.total} Picked`}</span>
+            <span class="readiness-pill ${popupPillCls}">${escapeHtml(popupPillLbl)}</span>
             ${order.discount ? `<span class="price-badge">Disc: ${escapeHtml(order.discount)}</span>` : ''}
           </div>
           <h2 class="modal-title" style="margin-top:4px;">${escapeHtml(order.customerName)}</h2>
@@ -1563,15 +1608,31 @@
         <div style="display:flex;flex-direction:column;gap:7px;">${checklistHtml}</div>
       </div>
 
+      ${popupDeliverBtn}
       <div class="modal-btn-row">
         <button type="button" class="btn-outline" id="popup-btn-label">Print Label</button>
         <button type="button" class="btn-outline" id="popup-btn-edit">Edit Order</button>
       </div>
-      <button type="button" class="btn-primary" data-close-modal>Done</button>
+      <button type="button" class="btn-outline" data-close-modal>Close</button>
       <button type="button" class="btn-ghost-link" style="color:var(--danger);padding:4px;" id="popup-btn-delete">Delete Order</button>
     `);
 
     sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+    const popDeliver = sheet.querySelector('#popup-btn-deliver');
+    if (popDeliver) {
+      popDeliver.addEventListener('click', () => {
+        closeModal();
+        markOrderDelivered(orderNo, true);
+      });
+    }
+    const popUndoDeliver = sheet.querySelector('#popup-btn-undo-deliver');
+    if (popUndoDeliver) {
+      popUndoDeliver.addEventListener('click', () => {
+        closeModal();
+        markOrderDelivered(orderNo, false);
+      });
+    }
 
     sheet.querySelector('#popup-btn-label').addEventListener('click', () => {
       openLabelPrintModal(orderNo);
@@ -2029,10 +2090,102 @@
     }
   }
 
+  const BAKER_CAT_ORDER = ['Rolls', 'Bread', 'Savoury', 'Pies', 'Sweet', 'Cakes', 'Drinks', 'Other'];
+  const TOPPING_SORT_ORDER = { plain: 0, sesame: 1, poppy: 2 };
+
+  function splitMixQuantity(n) {
+    // Mix rule: 50% Plain, remaining 50% split equally between Sesame & Poppy
+    const plain = Math.round(n / 2);
+    const rem = n - plain;
+    const sesame = Math.ceil(rem / 2);
+    const poppy = rem - sesame;
+    return { plain, sesame, poppy };
+  }
+
+  function parseBakerItemParts(it) {
+    const baseName = String(it.productName || '').trim();
+    const category = it.category || findProductCategory(baseName) || 'Other';
+    const rawUnit = String(it.unit || 'Each').trim();
+    const isSixPack = /6[\s-]*pack/i.test(rawUnit);
+    const isRoll = category === 'Rolls' || /\broll(s)?\b/i.test(baseName);
+
+    const optTokens = String(it.option || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    let topping = '';
+    const extraOpts = [];
+    for (const tok of optTokens) {
+      if (/^(plain|sesame|poppy|mix)$/i.test(tok)) {
+        topping = tok.toLowerCase();
+      } else {
+        extraOpts.push(tok);
+      }
+    }
+
+    // Default untopped rolls to "plain" so Dinner Roll Plain/Sesame/Poppy align cleanly
+    if (!topping && isRoll) {
+      topping = 'plain';
+    }
+
+    const rawQty = Number(it.quantity) || 0;
+    // Convert 6-Pack rolls to individual rolls for accurate baker tray counts
+    const bakeQty = (isRoll && isSixPack) ? rawQty * 6 : rawQty;
+    const unitTag = (!isRoll && rawUnit && rawUnit !== 'Each') ? ` (${rawUnit})` : '';
+    const extraSuffix = extraOpts.length > 0 ? ` [${extraOpts.join(', ')}]` : '';
+
+    return {
+      baseName,
+      category,
+      isRoll,
+      isSixPack,
+      rawQty,
+      bakeQty,
+      topping,
+      extraSuffix,
+      unitTag,
+    };
+  }
+
   function computeBakerSummary(orders) {
     let beforeQty = 0, beforeOrders = 0;
     let afterQty = 0, afterOrders = 0;
     const map = new Map();
+
+    const addBucket = ({ familyName, category, toppingKey, toppingLabel, extraSuffix, unitTag, qty, isBefore11, refText, fromMix }) => {
+      if (qty <= 0) return;
+      const variantDisplay = toppingLabel
+        ? `${toppingLabel}${extraSuffix}${unitTag}`
+        : `${familyName}${extraSuffix}${unitTag}`;
+      const fullName = toppingLabel
+        ? `${familyName} — ${toppingLabel}${extraSuffix}${unitTag}`
+        : `${familyName}${extraSuffix}${unitTag}`;
+      const key = `${category.toLowerCase()}|${familyName.toLowerCase()}|${(toppingKey || '').toLowerCase()}|${extraSuffix.toLowerCase()}|${unitTag.toLowerCase()}`;
+
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          familyName,
+          name: fullName,
+          variantDisplay,
+          toppingKey: toppingKey || '',
+          toppingLabel: toppingLabel || '',
+          category,
+          before: 0,
+          after: 0,
+          total: 0,
+          hasMixSplit: false,
+          orderRefs: [],
+        });
+      }
+      const entry = map.get(key);
+      if (isBefore11) entry.before += qty;
+      else entry.after += qty;
+      entry.total += qty;
+      if (fromMix) entry.hasMixSplit = true;
+      entry.orderRefs.push({ text: refText, isBefore11 });
+    };
 
     for (const o of orders) {
       const isBefore11 = (o.deliveryTime || '23:59') < '11:00';
@@ -2040,40 +2193,61 @@
       else afterOrders++;
 
       for (const it of o.items || []) {
-        const q = Number(it.quantity) || 0;
-        if (isBefore11) beforeQty += q;
-        else afterQty += q;
+        const p = parseBakerItemParts(it);
+        if (p.bakeQty <= 0) continue;
 
-        const displayName = formatItemDisplay(it);
-        const key = displayName.toLowerCase();
-        if (!map.has(key)) {
-          map.set(key, {
-            name: displayName,
-            category: it.category || findProductCategory(it.productName),
-            before: 0,
-            after: 0,
-            total: 0,
-            orderRefs: [],
+        if (isBefore11) beforeQty += p.bakeQty;
+        else afterQty += p.bakeQty;
+
+        const packNote = (p.isRoll && p.isSixPack) ? ` (${p.rawQty}×6pk=${p.bakeQty})` : ` (${p.bakeQty})`;
+
+        if (p.topping === 'mix') {
+          const split = splitMixQuantity(p.bakeQty);
+          const mixTag = `${o.orderNo} (from ${p.bakeQty}× Mix)`;
+          addBucket({
+            familyName: p.baseName, category: p.category, toppingKey: 'plain', toppingLabel: 'Plain',
+            extraSuffix: p.extraSuffix, unitTag: p.unitTag, qty: split.plain, isBefore11, refText: `${mixTag} → ${split.plain}`, fromMix: true,
+          });
+          addBucket({
+            familyName: p.baseName, category: p.category, toppingKey: 'sesame', toppingLabel: 'Sesame',
+            extraSuffix: p.extraSuffix, unitTag: p.unitTag, qty: split.sesame, isBefore11, refText: `${mixTag} → ${split.sesame}`, fromMix: true,
+          });
+          addBucket({
+            familyName: p.baseName, category: p.category, toppingKey: 'poppy', toppingLabel: 'Poppy',
+            extraSuffix: p.extraSuffix, unitTag: p.unitTag, qty: split.poppy, isBefore11, refText: `${mixTag} → ${split.poppy}`, fromMix: true,
+          });
+        } else {
+          const topLabel = p.topping ? (p.topping.charAt(0).toUpperCase() + p.topping.slice(1)) : '';
+          addBucket({
+            familyName: p.baseName, category: p.category, toppingKey: p.topping, toppingLabel: topLabel,
+            extraSuffix: p.extraSuffix, unitTag: p.unitTag, qty: p.bakeQty, isBefore11, refText: `${o.orderNo}${packNote}`, fromMix: false,
           });
         }
-        const entry = map.get(key);
-        if (isBefore11) entry.before += q;
-        else entry.after += q;
-        entry.total += q;
-        entry.orderRefs.push({ orderNo: o.orderNo, qty: q, time: o.deliveryTime, isBefore11 });
       }
     }
 
-    const rows = Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    const rows = Array.from(map.values()).sort((a, b) => {
+      const ca = BAKER_CAT_ORDER.indexOf(a.category);
+      const cb = BAKER_CAT_ORDER.indexOf(b.category);
+      const rankA = ca === -1 ? 99 : ca;
+      const rankB = cb === -1 ? 99 : cb;
+      if (rankA !== rankB) return rankA - rankB;
+      const famCmp = a.familyName.localeCompare(b.familyName);
+      if (famCmp !== 0) return famCmp;
+      const ta = TOPPING_SORT_ORDER[a.toppingKey] ?? 9;
+      const tb = TOPPING_SORT_ORDER[b.toppingKey] ?? 9;
+      if (ta !== tb) return ta - tb;
+      return a.name.localeCompare(b.name);
+    });
     return { beforeQty, beforeOrders, afterQty, afterOrders, rows };
   }
 
   function renderBakerMode(orders) {
     const summary = computeBakerSummary(orders);
 
-    document.getElementById('baker-before-qty').textContent = `${summary.beforeQty} items`;
+    document.getElementById('baker-before-qty').textContent = `${summary.beforeQty} pcs`;
     document.getElementById('baker-before-orders').textContent = `${summary.beforeOrders} ${summary.beforeOrders === 1 ? 'order' : 'orders'}`;
-    document.getElementById('baker-after-qty').textContent = `${summary.afterQty} items`;
+    document.getElementById('baker-after-qty').textContent = `${summary.afterQty} pcs`;
     document.getElementById('baker-after-orders').textContent = `${summary.afterOrders} ${summary.afterOrders === 1 ? 'order' : 'orders'}`;
 
     document.querySelectorAll('#baker-filter-pills .pill-btn').forEach(btn => {
@@ -2091,71 +2265,105 @@
     }
 
     const isSplit = state.bakerFilter === 'split';
-    let html = `<div class="baker-table-card">`;
+    const getRowVal = (r) => state.bakerFilter === 'before' ? r.before : (state.bakerFilter === 'after' ? r.after : r.total);
 
-    if (isSplit) {
-      html += `
-        <div class="baker-thead">
-          <span>PRODUCT</span>
-          <span style="color:var(--accent-amber)">&lt; 11 AM</span>
-          <span style="color:var(--brand-green)">&ge; 11 AM</span>
-          <span>TOTAL</span>
-        </div>
-      `;
-    } else {
-      const colLabel = state.bakerFilter === 'before' ? 'BEFORE 11 AM' : 'AFTER 11 AM';
-      html += `
-        <div class="baker-thead single-col">
-          <span>PRODUCT</span>
-          <span>${colLabel}</span>
-        </div>
-      `;
+    // Group rows by Category -> Family so Dinner Roll Plain/Sesame/Poppy stay tightly grouped
+    const catMap = new Map();
+    for (const r of filteredRows) {
+      if (!catMap.has(r.category)) catMap.set(r.category, new Map());
+      const famMap = catMap.get(r.category);
+      if (!famMap.has(r.familyName)) famMap.set(r.familyName, []);
+      famMap.get(r.familyName).push(r);
     }
 
-    for (const r of filteredRows) {
-      const key = r.name.toLowerCase();
-      const isExpanded = state.expandedBakerProducts.has(key);
-      const relevantRefs = r.orderRefs.filter(ref => {
-        if (state.bakerFilter === 'before') return ref.isBefore11;
-        if (state.bakerFilter === 'after') return !ref.isBefore11;
-        return true;
-      });
-      const refsText = relevantRefs.map(ref => `${ref.orderNo} (${ref.qty})`).join(' · ');
+    let html = '';
+    for (const [catName, famMap] of catMap.entries()) {
+      let catTotal = 0;
+      for (const famRows of famMap.values()) {
+        for (const r of famRows) catTotal += getRowVal(r);
+      }
 
-      html += `<div class="baker-row ${isExpanded ? 'expanded' : ''}" data-baker-key="${escapeHtml(key)}">`;
+      html += `<div class="baker-cat-block">`;
+      html += `<div class="baker-cat-header"><span>${escapeHtml(catName)}</span><span class="baker-cat-total">${catTotal} total</span></div>`;
+      html += `<div class="baker-table-card">`;
+
       if (isSplit) {
         html += `
-          <div class="baker-row-main">
-            <div>
-              <div class="baker-prod-name">${escapeHtml(r.name)}</div>
-              <div class="baker-prod-cat">${escapeHtml(r.category)}</div>
-            </div>
-            <div class="baker-num ${r.before ? 'am' : 'zero'}">${r.before || '—'}</div>
-            <div class="baker-num ${r.after ? 'pm' : 'zero'}">${r.after || '—'}</div>
-            <div class="baker-num tot">${r.total}</div>
+          <div class="baker-thead">
+            <span>PRODUCT</span>
+            <span style="color:var(--accent-amber)">&lt; 11 AM</span>
+            <span style="color:var(--brand-green)">&ge; 11 AM</span>
+            <span>TOTAL</span>
           </div>
         `;
       } else {
-        const val = state.bakerFilter === 'before' ? r.before : r.after;
-        const cls = state.bakerFilter === 'before' ? 'am' : 'pm';
+        const colLabel = state.bakerFilter === 'before' ? 'BEFORE 11 AM' : 'AFTER 11 AM';
         html += `
-          <div class="baker-row-main single-col">
-            <div>
-              <div class="baker-prod-name">${escapeHtml(r.name)}</div>
-              <div class="baker-prod-cat">${escapeHtml(r.category)}</div>
-            </div>
-            <div class="baker-num ${cls}">${val}</div>
+          <div class="baker-thead single-col">
+            <span>PRODUCT</span>
+            <span>${colLabel}</span>
           </div>
         `;
       }
 
-      if (isExpanded) {
-        html += `<div class="baker-drilldown">Orders: ${escapeHtml(refsText)}</div>`;
+      for (const [familyName, famRows] of famMap.entries()) {
+        const showFamilyHeader = famRows.length > 1 || famRows.some(r => !!r.toppingLabel);
+        if (showFamilyHeader) {
+          const famTotal = famRows.reduce((s, r) => s + getRowVal(r), 0);
+          html += `
+            <div class="baker-family-header">
+              <span>${escapeHtml(familyName)}</span>
+              <span class="baker-family-total">Total: ${famTotal}</span>
+            </div>
+          `;
+        }
+
+        for (const r of famRows) {
+          const isExpanded = state.expandedBakerProducts.has(r.key);
+          const relevantRefs = r.orderRefs.filter(ref => {
+            if (state.bakerFilter === 'before') return ref.isBefore11;
+            if (state.bakerFilter === 'after') return !ref.isBefore11;
+            return true;
+          });
+          const refsText = relevantRefs.map(ref => ref.text).join(' · ');
+
+          const pillCls = ['plain', 'sesame', 'poppy'].includes(r.toppingKey) ? r.toppingKey : 'other';
+          const labelHtml = showFamilyHeader && r.toppingLabel
+            ? `<span class="baker-topping-pill ${pillCls}">${escapeHtml(r.toppingLabel)}</span><span class="baker-prod-name" style="display:inline;font-weight:700;">${escapeHtml(r.variantDisplay.replace(r.toppingLabel, '').trim() || familyName)}</span>`
+            : `<div class="baker-prod-name">${escapeHtml(showFamilyHeader ? r.variantDisplay : r.name)}</div>`;
+          const mixNoteHtml = r.hasMixSplit ? `<div class="baker-mix-note">Includes split from Mix (50% Plain / 25% Sesame / 25% Poppy)</div>` : '';
+
+          html += `<div class="baker-row ${showFamilyHeader ? 'is-subrow' : ''} ${isExpanded ? 'expanded' : ''}" data-baker-key="${escapeHtml(r.key)}">`;
+          if (isSplit) {
+            html += `
+              <div class="baker-row-main">
+                <div>${labelHtml}${mixNoteHtml}</div>
+                <div class="baker-num ${r.before ? 'am' : 'zero'}">${r.before || '—'}</div>
+                <div class="baker-num ${r.after ? 'pm' : 'zero'}">${r.after || '—'}</div>
+                <div class="baker-num tot">${r.total}</div>
+              </div>
+            `;
+          } else {
+            const val = state.bakerFilter === 'before' ? r.before : r.after;
+            const cls = state.bakerFilter === 'before' ? 'am' : 'pm';
+            html += `
+              <div class="baker-row-main single-col">
+                <div>${labelHtml}${mixNoteHtml}</div>
+                <div class="baker-num ${cls}">${val}</div>
+              </div>
+            `;
+          }
+
+          if (isExpanded) {
+            html += `<div class="baker-drilldown">Orders: ${escapeHtml(refsText)}</div>`;
+          }
+          html += `</div>`;
+        }
       }
-      html += `</div>`;
+
+      html += `</div></div>`;
     }
 
-    html += `</div>`;
     container.innerHTML = html;
 
     container.querySelectorAll('.baker-row').forEach(rowEl => {
@@ -2918,7 +3126,7 @@
       if (e.target.id === 'modal-backdrop') closeModal();
     });
 
-    document.querySelectorAll('#staff-subtabs .arrow-tab').forEach(btn => {
+    document.querySelectorAll('#staff-subtabs [data-subtab]').forEach(btn => {
       btn.addEventListener('click', () => {
         state.staffSubTab = btn.dataset.subtab;
         renderOrdersTab();
@@ -3134,11 +3342,18 @@
     const pendingDeletes = (pendingQueue && pendingQueue.deletes) || {};
     const pendingUpserts = (pendingQueue && pendingQueue.upserts) || {};
 
+    const localByNo = new Map((state.orders || []).map(o => [o.orderNo, o]));
     const mergedMap = new Map();
     for (const rawOrder of remoteOrders || []) {
       const ro = normalizeRemoteOrder(rawOrder);
       if (!ro || !ro.orderNo) continue;
       if (deletedSet.has(ro.orderNo) || pendingDeletes[ro.orderNo]) continue;
+      // Preserve local delivered state if remote Apps Script hasn't added Delivered column yet
+      const prevLocal = localByNo.get(ro.orderNo);
+      if (ro.delivered === undefined && prevLocal && prevLocal.delivered) {
+        ro.delivered = true;
+        ro.deliveredAt = prevLocal.deliveredAt || '';
+      }
       mergedMap.set(ro.orderNo, ro);
     }
     // Keep any still-pending local edits on top
