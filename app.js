@@ -2102,12 +2102,29 @@
     return { plain, sesame, poppy };
   }
 
+  function resolveBakerCategory(baseName, savedCategory) {
+    const catalogCat = findProductCategory(baseName);
+    if (catalogCat && catalogCat !== 'Custom' && catalogCat !== 'Other') {
+      return catalogCat;
+    }
+    const n = String(baseName || '');
+    if (/\b(pie|pastie|pasty|sausage roll|quiche)\b/i.test(n)) return 'Pies';
+    if (/\broll(s)?\b/i.test(n)) return 'Rolls';
+    if (/\b(loaf|loaves|sourdough|vienna|cobb?|baguette|pane|bread|high top|farmhouse|batard|bloomer|ciabatta)\b/i.test(n)) return 'Bread';
+    if (/\b(donut|doughnut|danish|croissant|scroll|cupcake|bun|tart|brownie|slice|muffin|lamington|eclair|scone|beesting)\b/i.test(n)) return 'Sweet';
+    if (/\b(pizza|cheddamite|cheese|bacon|savoury|savory|pull apart|tear and share|focaccia)\b/i.test(n)) return 'Savoury';
+    if (/\b(cake|sponge|mudcake|cheesecake)\b/i.test(n)) return 'Cakes';
+    if (/\b(coffee|latte|cappuccino|flat white|mocha|chai|tea|coke|fanta|sprite|water|juice|milk|drink|soda)\b/i.test(n)) return 'Drinks';
+    if (savedCategory && savedCategory !== 'Custom') return savedCategory;
+    return 'Other';
+  }
+
   function parseBakerItemParts(it) {
-    const baseName = String(it.productName || '').trim();
-    const category = it.category || findProductCategory(baseName) || 'Other';
+    const baseName = String(it.productName || '').trim().replace(/\s+/g, ' ');
+    const category = resolveBakerCategory(baseName, it.category);
     const rawUnit = String(it.unit || 'Each').trim();
     const isSixPack = /6[\s-]*pack/i.test(rawUnit);
-    const isRoll = category === 'Rolls' || /\broll(s)?\b/i.test(baseName);
+    const isRoll = category === 'Rolls' || (/\broll(s)?\b/i.test(baseName) && !/sausage roll/i.test(baseName));
 
     const optTokens = String(it.option || '')
       .split(',')
@@ -2161,7 +2178,8 @@
       const fullName = toppingLabel
         ? `${familyName} — ${toppingLabel}${extraSuffix}${unitTag}`
         : `${familyName}${extraSuffix}${unitTag}`;
-      const key = `${category.toLowerCase()}|${familyName.toLowerCase()}|${(toppingKey || '').toLowerCase()}|${extraSuffix.toLowerCase()}|${unitTag.toLowerCase()}`;
+      // Never include category in bucket key so identical products can NEVER split across categories
+      const key = `${familyName.toLowerCase()}|${(toppingKey || '').toLowerCase()}|${extraSuffix.toLowerCase()}|${unitTag.toLowerCase()}`;
 
       if (!map.has(key)) {
         map.set(key, {
