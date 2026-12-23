@@ -108,7 +108,7 @@
     delete q.deletes[order.orderNo];
     q.upserts[order.orderNo] = {
       ...order,
-      updatedAt: new Date().toISOString(),
+      updatedAt: order.updatedAt || new Date().toISOString(),
     };
     saveQueue(q);
     scheduleSync(1000);

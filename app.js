@@ -1542,6 +1542,7 @@
     if (!order) return;
     order.delivered = !!delivered;
     order.deliveredAt = delivered ? nowTimestamp() : '';
+    order.updatedAt = nowTimestamp();
     if (delivered) order.inPicking = false;
     persistOrders(true);
     if (window.DriveSync) window.DriveSync.queueUpsert(order);
@@ -1749,6 +1750,7 @@
         if (state.staffSubTab === 'all' && !isOrderReady(order) && !isOrderDone(order)) {
           if (!order.inPicking) {
             order.inPicking = true;
+            order.updatedAt = nowTimestamp();
             persistOrders(true);
             if (window.DriveSync) window.DriveSync.queueUpsert(order);
           }
@@ -1768,6 +1770,7 @@
     order.items[itemIdx].picked = !order.items[itemIdx].picked;
 
     const nowReady = isOrderReady(order);
+    order.updatedAt = nowTimestamp();
     if (nowReady) {
       order.inPicking = false;
       persistOrders(true);
@@ -1883,6 +1886,7 @@
     sheet.querySelectorAll('[data-pop-paid]').forEach(btn => {
       btn.addEventListener('click', () => {
         order.paid = btn.dataset.popPaid === 'true';
+        order.updatedAt = nowTimestamp();
         persistOrders(true);
         if (window.DriveSync) window.DriveSync.queueUpsert(order);
         renderOrdersTab();
@@ -2983,7 +2987,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.5.0',
+      version: '1.5.1',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -3738,11 +3742,22 @@
       } else {
         const localTs = parseTimestampMs(localPrev.updatedAt);
         const remoteTs = parseTimestampMs(ro.updatedAt);
-        if (remoteTs > localTs || localPrev.deliveryDate !== ro.deliveryDate || localPrev.deliveryTime !== ro.deliveryTime || localPrev.paid !== ro.paid || (localPrev.items || []).length !== (ro.items || []).length) {
+        // STRICT Updated_At rule: NEVER overwrite a newer local edit with an older Sheet version!
+        if (remoteTs > localTs) {
           mergedMap.set(orderNo, ro);
-          if (remoteTs > localTs) updatedFromSheet.push(orderNo);
-        } else {
+          updatedFromSheet.push(orderNo);
+        } else if (localTs > remoteTs) {
+          // Local version is strictly newer than Sheet -> keep local!
           mergedMap.set(orderNo, localPrev);
+        } else {
+          // Same timestamp (e.g. edited directly on Sheet without changing Updated_At) -> take Sheet
+          const differs = JSON.stringify(localPrev.items || []) !== JSON.stringify(ro.items || []) ||
+            localPrev.deliveryDate !== ro.deliveryDate ||
+            localPrev.deliveryTime !== ro.deliveryTime ||
+            localPrev.paid !== ro.paid ||
+            localPrev.notes !== ro.notes;
+          mergedMap.set(orderNo, differs ? ro : localPrev);
+          if (differs) updatedFromSheet.push(orderNo);
         }
       }
     }
