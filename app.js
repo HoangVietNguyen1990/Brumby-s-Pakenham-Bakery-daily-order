@@ -2581,41 +2581,89 @@
     renderResumeBanner();
   }
 
-  function handleUrlOrderDeepLink() {
+  function openDeepLinkedOrder(found) {
+    state.selectedDate = found.deliveryDate || state.selectedDate;
+    state.ordersMode = 'staff';
+    state.unpaidOnly = false;
+    if (isOrderDone(found)) {
+      state.staffSubTab = 'done';
+    } else if (isOrderReady(found)) {
+      state.staffSubTab = 'ready';
+    } else {
+      if (!found.inPicking) {
+        found.inPicking = true;
+        found.updatedAt = nowTimestamp();
+        persistOrders(false);
+        if (window.DriveSync) window.DriveSync.queueUpsert(found);
+      }
+      state.staffSubTab = 'picking';
+    }
+    switchTab('orders');
+    openOrderPopup(found.orderNo);
+  }
+
+  async function handleUrlOrderDeepLink() {
     const params = new URLSearchParams(window.location.search);
     const targetOrderNo = (params.get('order') || '').trim();
     if (!targetOrderNo) return;
 
-    const found = state.orders.find(
+    const findTarget = () => state.orders.find(
       o => String(o.orderNo || '').toLowerCase() === targetOrderNo.toLowerCase()
     );
 
+    let found = findTarget();
     if (found) {
-      state.selectedDate = found.deliveryDate || state.selectedDate;
-      state.ordersMode = 'staff';
-      if (!isOrderReady(found)) {
-        found.inPicking = true;
-        persistOrders(false);
-        state.staffSubTab = 'picking';
-      } else {
-        state.staffSubTab = 'ready';
-      }
-      switchTab('orders');
-      openOrderPopup(found.orderNo);
-    } else {
-      switchTab('db');
-      const sheet = openModal(`
+      openDeepLinkedOrder(found);
+      return;
+    }
+
+    // Not in local cache yet (e.g. scanned with phone camera into Chrome) -> auto-pull from Google Drive!
+    if (window.DriveSync && window.DriveSync.isConfigured()) {
+      openModal(`
         <div class="modal-header">
-          <h2 class="modal-title">Order ${escapeHtml(targetOrderNo)} Not Found</h2>
-          <button type="button" class="modal-close" data-close-modal>×</button>
+          <h2 class="modal-title">Loading ${escapeHtml(targetOrderNo)}...</h2>
         </div>
-        <div class="rule-alert-box warn">
-          Scanned QR for <strong>${escapeHtml(targetOrderNo)}</strong>, but this order is not stored on this phone yet.<br/><br/>
-          Please tap <strong>Import Existing Excel Database (.xlsx)</strong> in the Excel DB tab to load the latest orders.
+        <div class="rule-alert-box" style="background:#F0F7EB;border-color:#436026;color:#163D2B;">
+          Fetching latest orders from Google Drive for <strong>${escapeHtml(targetOrderNo)}</strong>...
         </div>
-        <button type="button" class="btn-primary" data-close-modal>OK</button>
       `);
-      sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+
+      try {
+        await window.DriveSync.syncNow({ silent: true });
+      } catch {
+        // handled below
+      }
+      closeModal();
+
+      found = findTarget();
+      if (found) {
+        openDeepLinkedOrder(found);
+        showToast(`Loaded ${found.orderNo} from Google Drive!`);
+        return;
+      }
+    }
+
+    switchTab('db');
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Order ${escapeHtml(targetOrderNo)} Not Found</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+      <div class="rule-alert-box warn">
+        Scanned QR for <strong>${escapeHtml(targetOrderNo)}</strong>, but this order was not found on this phone or in Google Drive (it may have been deleted).
+      </div>
+      <div class="modal-btn-stack">
+        <button type="button" class="btn-primary" id="qr-retry-sync">Retry Google Drive Sync</button>
+        <button type="button" class="btn-outline" data-close-modal>Close</button>
+      </div>
+    `);
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    const retryBtn = sheet.querySelector('#qr-retry-sync');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', async () => {
+        closeModal();
+        await handleUrlOrderDeepLink();
+      });
     }
   }
 
@@ -3257,7 +3305,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.6.0',
+      version: '1.6.1',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -3821,8 +3869,7 @@
     if (btnBatchDb) btnBatchDb.addEventListener('click', () => handleBatchPrintLabels());
     document.getElementById('btn-orders-batch-labels').addEventListener('click', () => handleBatchPrintLabels(state.selectedDate));
 
-    // Handle QR Code deep-link (?order=ORD-xxxx) on startup
-    handleUrlOrderDeepLink();
+    // (QR deep-link now runs right after initDriveSyncUI so DriveSync is ready)
 
     // Daily Order Alarm Engine (04:10 AM & 07:10 AM)
     const bellBtn = document.getElementById('btn-alarm-bell');
@@ -3839,9 +3886,12 @@
       if (bellBtn) bellBtn.addEventListener('click', openAlarmSettingsModal);
     }
 
-    // Google Drive Auto-Sync Engine
+    // Google Drive Auto-Sync Engine (must init BEFORE QR deep-link so scanned QR can auto-pull from Drive!)
     initDriveSyncUI();
     renderHomeOrdersBanner();
+
+    // Handle QR Code deep-link (?order=ORD-xxxx) on startup
+    handleUrlOrderDeepLink();
   }
 
   function normalizeRemoteDateISO(val) {
