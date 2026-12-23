@@ -2263,6 +2263,31 @@
     });
   }
 
+  const LS_BATCH_RESUME = 'brumbys_batch_print_resume_v1';
+
+  function loadBatchResume(dateISO) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_BATCH_RESUME) || 'null');
+      if (!saved || saved.date !== dateISO || !Array.isArray(saved.orderNos)) return null;
+      if (saved.nextIndex >= saved.orderNos.length) return null;
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveBatchResume(job) {
+    if (!job || !Array.isArray(job.orderNos) || job.nextIndex >= job.orderNos.length) {
+      localStorage.removeItem(LS_BATCH_RESUME);
+      return;
+    }
+    localStorage.setItem(LS_BATCH_RESUME, JSON.stringify(job));
+  }
+
+  function clearBatchResume() {
+    localStorage.removeItem(LS_BATCH_RESUME);
+  }
+
   async function handleBatchPrintLabels(explicitDate) {
     const targetDate = typeof explicitDate === 'string' && explicitDate
       ? explicitDate
@@ -2273,42 +2298,287 @@
       return;
     }
 
+    // Build hour buckets for "By Hour" mode
+    const hourBuckets = new Map();
+    for (const o of dayOrders) {
+      const hKey = (o.deliveryTime || '99:99').slice(0, 2);
+      if (!hourBuckets.has(hKey)) {
+        hourBuckets.set(hKey, { key: hKey, label: getHourBucketLabel(o.deliveryTime), orders: [] });
+      }
+      hourBuckets.get(hKey).orders.push(o);
+    }
+    const hourList = Array.from(hourBuckets.values());
+    const selectedHours = new Set(hourList.length > 0 ? [hourList[0].key] : []);
+
+    let batchMode = 'all'; // 'all' | 'hour' | 'range'
+    let fromIdx = 0;
+    let toIdx = dayOrders.length - 1;
+    let isPrinting = false;
+    let stopRequested = false;
+
+    const orderOptionsHtml = dayOrders.map((o, idx) =>
+      `<option value="${idx}">#${idx + 1} · ${escapeHtml(o.orderNo)} (${escapeHtml(formatTime12h(o.deliveryTime))} · ${escapeHtml(o.customerName)})</option>`
+    ).join('');
+
+    const hourChipsHtml = hourList.map(h =>
+      `<button type="button" class="batch-hour-chip ${selectedHours.has(h.key) ? 'active' : ''}" data-batch-hour="${escapeHtml(h.key)}">${escapeHtml(h.label)} (${h.orders.length})</button>`
+    ).join('');
+
     const sheet = openModal(`
       <div class="modal-header">
         <h2 class="modal-title">Batch Print Labels (${dayOrders.length})</h2>
         <button type="button" class="modal-close" data-close-modal>×</button>
       </div>
-      <div style="font-size:13px;color:var(--text-muted);">
-        Print <strong>${dayOrders.length}</strong> Niimbot B1 labels (<strong>50×30 mm</strong>) for <strong>${escapeHtml(formatDisplayDate(targetDate))}</strong> in chronological order.
+      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">
+        <strong>${escapeHtml(formatDisplayDate(targetDate))}</strong> · 50×30 mm · Auto cooldown &amp; resume enabled
+      </div>
+
+      <div id="batch-resume-container"></div>
+
+      <div class="segmented-toggle" id="batch-mode-toggle" style="margin-bottom:10px;">
+        <button type="button" class="seg-btn active" data-batch-mode="all">All (${dayOrders.length})</button>
+        <button type="button" class="seg-btn" data-batch-mode="hour">By Hour</button>
+        <button type="button" class="seg-btn" data-batch-mode="range">From → To</button>
+      </div>
+
+      <div id="batch-panel-all" style="font-size:12.5px;color:var(--text-muted);margin-bottom:6px;">
+        Prints all <strong>${dayOrders.length}</strong> orders in chronological order (#1 → #${dayOrders.length}).
+      </div>
+
+      <div id="batch-panel-hour" class="hidden">
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Tap 1 or more hours to print:</div>
+        <div class="batch-hour-chips" id="batch-hour-chips">${hourChipsHtml}</div>
+      </div>
+
+      <div id="batch-panel-range" class="hidden">
+        <div class="batch-range-grid">
+          <div class="field" style="margin:0;">
+            <label for="batch-range-from">From Order Position</label>
+            <select id="batch-range-from">${orderOptionsHtml}</select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="batch-range-to">To Order Position</label>
+            <select id="batch-range-to">${orderOptionsHtml}</select>
+          </div>
+        </div>
+      </div>
+
+      <div id="batch-progress-wrap" class="batch-progress-wrap hidden">
+        <div id="batch-progress-bar" class="batch-progress-bar"></div>
       </div>
       <div id="batch-label-status" class="label-status-msg"></div>
-      <div class="modal-btn-stack">
+
+      <div class="modal-btn-stack" style="margin-top:8px;">
         <button type="button" class="btn-primary" id="btn-run-batch-bt">Print All ${dayOrders.length} Labels via Bluetooth</button>
-        <button type="button" class="btn-outline" data-close-modal>Cancel</button>
+        <button type="button" class="btn-amber hidden" id="btn-stop-batch-bt">Pause / Stop Printing</button>
+        <button type="button" class="btn-outline" data-close-modal id="btn-close-batch">Close</button>
       </div>
     `);
 
-    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
     const statusEl = sheet.querySelector('#batch-label-status');
-    sheet.querySelector('#btn-run-batch-bt').addEventListener('click', async () => {
-      const btn = sheet.querySelector('#btn-run-batch-bt');
-      btn.disabled = true;
-      statusEl.classList.remove('error');
-      try {
-        for (let i = 0; i < dayOrders.length; i++) {
-          const o = dayOrders[i];
-          statusEl.textContent = `Printing ${i + 1}/${dayOrders.length}: ${o.orderNo} (${o.customerName})...`;
-          await window.NiimbotLabel.printOrderToNiimbotB1(o, { size: '50x30', copies: 1 });
+    const progWrap = sheet.querySelector('#batch-progress-wrap');
+    const progBar = sheet.querySelector('#batch-progress-bar');
+    const btnRun = sheet.querySelector('#btn-run-batch-bt');
+    const btnStop = sheet.querySelector('#btn-stop-batch-bt');
+    const resumeContainer = sheet.querySelector('#batch-resume-container');
+    const selFrom = sheet.querySelector('#batch-range-from');
+    const selTo = sheet.querySelector('#batch-range-to');
+    selFrom.value = '0';
+    selTo.value = String(dayOrders.length - 1);
+
+    function getSelectedQueue() {
+      if (batchMode === 'all') return dayOrders.slice();
+      if (batchMode === 'hour') {
+        return dayOrders.filter(o => selectedHours.has((o.deliveryTime || '99:99').slice(0, 2)));
+      }
+      const s = Math.min(fromIdx, toIdx);
+      const e = Math.max(fromIdx, toIdx);
+      return dayOrders.slice(s, e + 1);
+    }
+
+    function refreshSelectionUI() {
+      sheet.querySelectorAll('#batch-mode-toggle .seg-btn').forEach(b =>
+        b.classList.toggle('active', b.dataset.batchMode === batchMode)
+      );
+      sheet.querySelector('#batch-panel-all').classList.toggle('hidden', batchMode !== 'all');
+      sheet.querySelector('#batch-panel-hour').classList.toggle('hidden', batchMode !== 'hour');
+      sheet.querySelector('#batch-panel-range').classList.toggle('hidden', batchMode !== 'range');
+
+      const q = getSelectedQueue();
+      if (!isPrinting) {
+        btnRun.disabled = q.length === 0;
+        if (batchMode === 'all') {
+          btnRun.textContent = `Print All ${q.length} Labels via Bluetooth`;
+        } else if (batchMode === 'hour') {
+          btnRun.textContent = q.length > 0 ? `Print ${q.length} Selected Hour Label(s)` : 'Select at least 1 hour';
+        } else {
+          const s = Math.min(fromIdx, toIdx) + 1;
+          const e = Math.max(fromIdx, toIdx) + 1;
+          btnRun.textContent = `Print #${s} → #${e} (${q.length} Labels)`;
         }
-        statusEl.textContent = `Done! Printed all ${dayOrders.length} labels.`;
-        showToast(`Printed ${dayOrders.length} labels!`);
+      }
+    }
+
+    function renderResumeBanner() {
+      const saved = loadBatchResume(targetDate);
+      if (!saved || isPrinting) {
+        resumeContainer.innerHTML = '';
+        return;
+      }
+      const orderByNo = new Map(dayOrders.map(o => [o.orderNo, o]));
+      const validOrders = saved.orderNos.map(id => orderByNo.get(id)).filter(Boolean);
+      const nextIdx = Math.min(saved.nextIndex || 0, validOrders.length);
+      const remaining = validOrders.length - nextIdx;
+      if (remaining <= 0) {
+        clearBatchResume();
+        resumeContainer.innerHTML = '';
+        return;
+      }
+      const nextOrd = validOrders[nextIdx];
+      resumeContainer.innerHTML = `
+        <div class="batch-resume-box">
+          <div class="batch-resume-title">⏸ Interrupted Print Job (${nextIdx}/${validOrders.length} printed)</div>
+          <div class="batch-resume-sub">Next label: <strong>${escapeHtml(nextOrd.orderNo)}</strong> (${escapeHtml(nextOrd.customerName)} · ${escapeHtml(formatTime12h(nextOrd.deliveryTime))}) — <strong>${remaining}</strong> left.</div>
+          <div class="modal-btn-row">
+            <button type="button" class="btn-primary" id="btn-resume-batch" style="padding:9px 10px;">▶ Resume (${remaining} left)</button>
+            <button type="button" class="btn-outline" id="btn-discard-resume" style="padding:9px 10px;">Discard</button>
+          </div>
+        </div>
+      `;
+      resumeContainer.querySelector('#btn-resume-batch').addEventListener('click', () => {
+        runPrintQueue(validOrders, nextIdx);
+      });
+      resumeContainer.querySelector('#btn-discard-resume').addEventListener('click', () => {
+        clearBatchResume();
+        renderResumeBanner();
+        showToast('Cleared interrupted print job.');
+      });
+    }
+
+    async function runPrintQueue(queueOrders, startIndex = 0) {
+      if (!queueOrders.length || isPrinting) return;
+      isPrinting = true;
+      stopRequested = false;
+      btnRun.disabled = true;
+      btnStop.classList.remove('hidden');
+      btnStop.disabled = false;
+      btnStop.textContent = 'Pause / Stop Printing';
+      progWrap.classList.remove('hidden');
+      statusEl.classList.remove('error');
+      resumeContainer.innerHTML = '';
+
+      const jobState = {
+        date: targetDate,
+        orderNos: queueOrders.map(o => o.orderNo),
+        nextIndex: startIndex,
+      };
+      saveBatchResume(jobState);
+
+      const updateBar = (doneCount) => {
+        const pct = Math.round((doneCount / queueOrders.length) * 100);
+        progBar.style.width = `${pct}%`;
+      };
+      updateBar(startIndex);
+
+      try {
+        const res = await window.NiimbotLabel.printBatchToNiimbotB1(queueOrders, {
+          size: '50x30',
+          startIndex,
+          shouldStop: () => stopRequested,
+          onProgress: (info) => {
+            if (info && info.message) statusEl.textContent = info.message;
+          },
+          onItemPrinted: (idx) => {
+            jobState.nextIndex = idx + 1;
+            saveBatchResume(jobState);
+            updateBar(idx + 1);
+          },
+        });
+
+        if (res && res.completed) {
+          clearBatchResume();
+          updateBar(queueOrders.length);
+          statusEl.textContent = `Done! Printed all ${queueOrders.length} label(s).`;
+          showToast(`Printed all ${queueOrders.length} labels!`);
+        } else if (res && res.paused) {
+          const left = queueOrders.length - jobState.nextIndex;
+          statusEl.textContent = `Paused after ${jobState.nextIndex}/${queueOrders.length}. ${left} label(s) remaining — tap Resume anytime.`;
+          showToast(`Paused (${left} labels remaining)`);
+        }
       } catch (err) {
         statusEl.classList.add('error');
-        statusEl.textContent = err && err.message ? err.message : 'Batch Bluetooth print failed.';
+        const left = queueOrders.length - jobState.nextIndex;
+        const msg = err && err.message ? err.message : 'Batch Bluetooth print stopped.';
+        statusEl.textContent = `${msg} (${jobState.nextIndex}/${queueOrders.length} done, ${left} left — tap Resume below to continue!)`;
       } finally {
-        btn.disabled = false;
+        isPrinting = false;
+        btnStop.classList.add('hidden');
+        refreshSelectionUI();
+        renderResumeBanner();
       }
+    }
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b =>
+      b.addEventListener('click', () => {
+        if (isPrinting) {
+          stopRequested = true;
+          showToast('Pausing after current label...');
+          return;
+        }
+        closeModal();
+      })
+    );
+
+    sheet.querySelectorAll('#batch-mode-toggle .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (isPrinting) return;
+        batchMode = btn.dataset.batchMode;
+        refreshSelectionUI();
+      });
     });
+
+    sheet.querySelectorAll('[data-batch-hour]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        if (isPrinting) return;
+        const k = chip.dataset.batchHour;
+        if (selectedHours.has(k)) selectedHours.delete(k);
+        else selectedHours.add(k);
+        chip.classList.toggle('active', selectedHours.has(k));
+        refreshSelectionUI();
+      });
+    });
+
+    selFrom.addEventListener('change', () => {
+      fromIdx = parseInt(selFrom.value, 10) || 0;
+      if (toIdx < fromIdx) {
+        toIdx = fromIdx;
+        selTo.value = String(toIdx);
+      }
+      refreshSelectionUI();
+    });
+
+    selTo.addEventListener('change', () => {
+      toIdx = parseInt(selTo.value, 10) || 0;
+      if (fromIdx > toIdx) {
+        fromIdx = toIdx;
+        selFrom.value = String(fromIdx);
+      }
+      refreshSelectionUI();
+    });
+
+    btnRun.addEventListener('click', () => {
+      const q = getSelectedQueue();
+      if (q.length > 0) runPrintQueue(q, 0);
+    });
+
+    btnStop.addEventListener('click', () => {
+      stopRequested = true;
+      btnStop.disabled = true;
+      btnStop.textContent = 'Pausing after current label...';
+    });
+
+    refreshSelectionUI();
+    renderResumeBanner();
   }
 
   function handleUrlOrderDeepLink() {
@@ -2987,7 +3257,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.5.1',
+      version: '1.6.0',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,

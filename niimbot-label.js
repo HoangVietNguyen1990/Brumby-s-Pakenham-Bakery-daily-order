@@ -515,35 +515,41 @@
     return btClient;
   }
 
+  function sleepMs(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  async function printSingleCanvasOnClient(client, order, sizeKey, bagIndex, bagTotal) {
+    const taskName = (typeof client.getPrintTaskType === 'function' && client.getPrintTaskType()) || 'B1';
+    const pageColor = 0; // 0 = Monochrome (required by Niimbot B1 printTask.isSupportColor(0))
+    const tempCanvas = document.createElement('canvas');
+    renderOrderLabelCanvas(tempCanvas, order, { size: sizeKey, bagIndex, bagTotal });
+    const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
+
+    const taskOpts = { totalPages: 1, density: 2, pageColor };
+    const printTask = client.abstraction
+      ? client.abstraction.newPrintTask(taskName, taskOpts)
+      : client.protocol.newPrintTask(taskName, taskOpts);
+
+    await printTask.printInit();
+    await printTask.printPage(encoded, 1);
+    await printTask.waitForPageFinished();
+    await printTask.waitForFinished();
+    if (typeof printTask.printEnd === 'function') {
+      try { await printTask.printEnd(); } catch {}
+    }
+  }
+
   async function printOrderToNiimbotB1(order, opts = {}, onStatus = null) {
     const copies = Math.max(1, Math.min(5, Number(opts.copies) || 1));
     const sizeKey = opts.size || '50x30';
     const client = await ensureBluetoothConnected(onStatus);
 
-    const taskName = (typeof client.getPrintTaskType === 'function' && client.getPrintTaskType()) || 'B1';
-    const pageColor = 0; // 0 = Monochrome (required by Niimbot B1 printTask.isSupportColor(0))
-
     try {
       for (let i = 1; i <= copies; i++) {
         if (onStatus) onStatus(`Printing label ${i} of ${copies}...`);
-        const tempCanvas = document.createElement('canvas');
-        renderOrderLabelCanvas(tempCanvas, order, {
-          size: sizeKey,
-          bagIndex: i,
-          bagTotal: copies,
-        });
-
-        const encoded = window.niimbluelib.ImageEncoder.encodeCanvas(tempCanvas, pageColor, 'top');
-
-        const taskOpts = { totalPages: 1, density: 2, pageColor };
-        const printTask = client.abstraction
-          ? client.abstraction.newPrintTask(taskName, taskOpts)
-          : client.protocol.newPrintTask(taskName, taskOpts);
-
-        await printTask.printInit();
-        await printTask.printPage(encoded, 1);
-        await printTask.waitForPageFinished();
-        await printTask.waitForFinished();
+        await printSingleCanvasOnClient(client, order, sizeKey, i, copies);
+        if (i < copies) await sleepMs(650);
       }
     } catch (err) {
       resetBluetoothClient();
@@ -551,6 +557,112 @@
     }
 
     if (onStatus) onStatus(`Printed ${copies} label(s) on Niimbot B1!`);
+  }
+
+  // Stable batch printer for Niimbot B1:
+  // - Pauses heartbeat during batch to avoid BLE packet collisions
+  // - 700ms inter-label breathing gap + 2.5s thermal cooldown every 10 labels
+  // - 1 automatic retry if a transient packet/buffer error occurs
+  // - Supports pause/cancel and exact per-item progress callbacks for Resume
+  async function printBatchToNiimbotB1(orders, opts = {}) {
+    const sizeKey = opts.size || '50x30';
+    const startIndex = Math.max(0, Number(opts.startIndex) || 0);
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+    const onItemPrinted = typeof opts.onItemPrinted === 'function' ? opts.onItemPrinted : () => {};
+    const shouldStop = typeof opts.shouldStop === 'function' ? opts.shouldStop : () => false;
+
+    let client = await ensureBluetoothConnected((msg) => onProgress({ phase: 'connect', message: msg, index: startIndex, total: orders.length }));
+    if (typeof client.stopHeartbeat === 'function') {
+      try { client.stopHeartbeat(); } catch {}
+    }
+
+    let printedInRun = 0;
+    let currentIndex = startIndex;
+
+    try {
+      for (let i = startIndex; i < orders.length; i++) {
+        currentIndex = i;
+        if (shouldStop()) {
+          return { completed: false, paused: true, nextIndex: i, printedInRun };
+        }
+
+        const order = orders[i];
+        onProgress({
+          phase: 'printing',
+          index: i,
+          total: orders.length,
+          order,
+          message: `Printing ${i + 1}/${orders.length}: ${order.orderNo} (${order.customerName})...`,
+        });
+
+        let attempt = 0;
+        let success = false;
+        let lastErr = null;
+
+        while (attempt < 2 && !success) {
+          attempt++;
+          try {
+            if (!client || !client.isConnected()) {
+              client = await ensureBluetoothConnected((msg) => onProgress({ phase: 'connect', message: msg, index: i, total: orders.length }));
+              if (typeof client.stopHeartbeat === 'function') {
+                try { client.stopHeartbeat(); } catch {}
+              }
+            }
+            await printSingleCanvasOnClient(client, order, sizeKey, 1, 1);
+            success = true;
+          } catch (err) {
+            lastErr = err;
+            if (attempt < 2 && !shouldStop()) {
+              onProgress({
+                phase: 'retry',
+                index: i,
+                total: orders.length,
+                order,
+                message: `Printer busy on ${order.orderNo} — pausing 2s and retrying...`,
+              });
+              await sleepMs(2000);
+              // If GATT dropped, reset so next attempt reconnects cleanly
+              if (!client || !client.isConnected()) {
+                resetBluetoothClient();
+                client = null;
+              }
+            }
+          }
+        }
+
+        if (!success) {
+          resetBluetoothClient();
+          const errMsg = (lastErr && lastErr.message) ? lastErr.message : String(lastErr || 'Printer communication error');
+          const wrapped = new Error(`Stopped at #${i + 1} (${order.orderNo}): ${errMsg}`);
+          wrapped.nextIndex = i;
+          wrapped.printedInRun = printedInRun;
+          throw wrapped;
+        }
+
+        printedInRun++;
+        onItemPrinted(i, order);
+
+        if (i + 1 < orders.length && !shouldStop()) {
+          // Give Niimbot B1 thermal head & BLE buffer breathing room
+          if (printedInRun % 10 === 0) {
+            onProgress({
+              phase: 'cooldown',
+              index: i + 1,
+              total: orders.length,
+              message: `Printed ${i + 1}/${orders.length} — cooling printer 2.5s before continuing...`,
+            });
+            await sleepMs(2500);
+          } else {
+            await sleepMs(700);
+          }
+        }
+      }
+      return { completed: true, paused: false, nextIndex: orders.length, printedInRun };
+    } finally {
+      if (client && client.isConnected() && typeof client.startHeartbeat === 'function') {
+        try { client.startHeartbeat(); } catch {}
+      }
+    }
   }
 
   async function shareOrDownloadLabelPng(canvas, orderNo, sizeKey = '50x30') {
@@ -610,6 +722,7 @@
     buildOrderDeepLink,
     renderOrderLabelCanvas,
     printOrderToNiimbotB1,
+    printBatchToNiimbotB1,
     shareOrDownloadLabelPng,
   };
 })();
