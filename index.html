@@ -80,6 +80,8 @@
               </div>
             </div>
 
+            <div id="closed-date-inline-warn" class="closed-date-inline-warn hidden"></div>
+
             <div class="field">
               <label for="staff-pin">Staff PIN <span class="req">*</span></label>
               <div class="staff-pin-row">
@@ -184,15 +186,21 @@
           <span id="btn-orders-batch-text">Print All Labels (0) — 50×30</span>
         </button>
 
-        <!-- Standalone Overview Bar: All Orders (separate from 3-step workflow) -->
+        <!-- Standalone Overview Bar + Unpaid Filter Pill -->
         <div class="staff-workflow-wrap" id="staff-subtabs">
-          <button type="button" class="overview-all-btn active" data-subtab="all" id="subtab-all">
-            <span class="overview-all-left">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>
-              <span>All Orders (Overview)</span>
-            </span>
-            <span class="overview-count" id="count-subtab-all">0</span>
-          </button>
+          <div class="overview-unpaid-row">
+            <button type="button" class="overview-all-btn active" data-subtab="all" id="subtab-all">
+              <span class="overview-all-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>
+                <span>All Orders</span>
+              </span>
+              <span class="overview-count" id="count-subtab-all">0</span>
+            </button>
+            <button type="button" class="unpaid-filter-btn" id="btn-filter-unpaid" aria-pressed="false">
+              <span>Unpaid</span>
+              <span class="unpaid-count-badge" id="count-unpaid-day">0</span>
+            </button>
+          </div>
 
           <!-- 3-Step Connected Arrow Workflow: Picking -> Ready -> Done -->
           <div class="workflow-arrows" role="tablist" aria-label="Order processing steps">
@@ -294,7 +302,7 @@
 
         <!-- Database Overview Card -->
         <div class="card">
-          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.4.3</span></div>
+          <div class="card-eyebrow">DATABASE OVERVIEW · <span id="app-version-badge">v1.5.0</span></div>
           <div class="db-filename">Brumbys_Pakenham_Orders_DB</div>
           <div class="stats-grid-3">
             <div class="stat-box">
@@ -339,6 +347,25 @@
             </div>
           </div>
         </div>
+
+        <!-- Collapsible Store Closed Dates Config -->
+        <details class="card offline-backup-details" id="closed-dates-details">
+          <summary class="offline-backup-summary">
+            <span>Store Closed Dates (<span id="closed-dates-count">4</span>)</span>
+            <span class="offline-backup-arrow">▸</span>
+          </summary>
+          <div class="offline-backup-body">
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">
+              Staff will see a warning and must confirm before saving an order on any closed date.
+            </div>
+            <div id="closed-dates-list" class="closed-dates-list"></div>
+            <div class="closed-date-add-row">
+              <input id="new-closed-date" type="date" aria-label="Add closed date" />
+              <input id="new-closed-label" type="text" placeholder="Reason (e.g. Christmas)" />
+              <button type="button" id="btn-add-closed-date" class="btn-primary" style="width:auto;padding:9px 13px;">Add</button>
+            </div>
+          </div>
+        </details>
 
         <!-- Collapsible Offline Excel & JSON Backup (Advanced) -->
         <details class="card offline-backup-details">

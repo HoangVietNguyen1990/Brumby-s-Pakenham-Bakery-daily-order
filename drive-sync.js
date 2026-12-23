@@ -19,6 +19,7 @@
 
   let isSyncing = false;
   let lastError = '';
+  let lastSyncNote = '';
   let debounceTimer = null;
   let pollTimer = null;
 
@@ -82,8 +83,14 @@
       lastSyncIso: getLastSyncIso(),
       sheetUrl: getSheetUrl(),
       lastError,
+      lastSyncNote,
       online: navigator.onLine !== false,
     };
+  }
+
+  function setLastSyncNote(note) {
+    lastSyncNote = String(note || '');
+    onStateChange();
   }
 
   function scheduleSync(delayMs = 1200) {
@@ -205,17 +212,18 @@
         localStorage.setItem(LS_SHEET_URL, data.spreadsheetUrl);
       }
 
-      onRemoteSync({
+      const mergeReport = onRemoteSync({
         orders: Array.isArray(data.orders) ? data.orders : [],
         deletedOrderNos: Array.isArray(data.deletedOrderNos) ? data.deletedOrderNos : [],
         spreadsheetUrl: data.spreadsheetUrl || '',
         pendingQueue: latestQueue,
+        silent: !!opts.silent,
       });
 
       isSyncing = false;
       lastError = '';
       onStateChange();
-      return { ok: true, data };
+      return { ok: true, data, mergeReport };
     } catch (err) {
       isSyncing = false;
       lastError = (err && err.message) ? err.message : String(err || 'Sync failed');
@@ -265,6 +273,7 @@
     setSyncUrl,
     isConfigured,
     getStatus,
+    setLastSyncNote,
     queueUpsert,
     queueDelete,
     syncNow,

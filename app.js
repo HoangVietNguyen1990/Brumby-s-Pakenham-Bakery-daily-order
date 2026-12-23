@@ -11,9 +11,18 @@
     CATALOG_VER: 'brumbys_catalog_ver_v1',
     STAFF: 'brumbys_staff_v1',
     UNSAVED: 'brumbys_unsaved_v1',
+    NEXT_SEQ: 'brumbys_next_seq_v1',
+    CLOSED_DATES: 'brumbys_closed_dates_v1',
   };
 
-  const CURRENT_CATALOG_VERSION = '2026-12-11-pakenham-v10-172';
+  const CURRENT_CATALOG_VERSION = '2026-12-23-pakenham-v11-177';
+
+  const DEFAULT_CLOSED_DATES = [
+    { date: '2026-12-25', label: 'Christmas Day (Closed)' },
+    { date: '2026-12-26', label: 'Boxing Day (Closed)' },
+    { date: '2026-12-28', label: 'Public Holiday (Closed)' },
+    { date: '2027-01-01', label: "New Year's Day (Closed)" },
+  ];
 
   const DEFAULT_ROWS = 4;
   const SEED_TOPPINGS = ['Sesame', 'Poppy', 'Mix'];
@@ -80,6 +89,7 @@
     activeTab: 'new',
     ordersMode: 'staff',       // 'staff' | 'baker'
     staffSubTab: 'all',        // 'all' | 'picking' | 'ready' | 'done'
+    unpaidOnly: false,         // Filter Orders tab to unpaid only
     newOrderPaid: null,        // null = unselected (required), true = Paid, false = Not Paid
     bakerFilter: 'split',      // 'split' | 'before' | 'after'
     printMode: 'staff',        // 'staff' | 'baker'
@@ -91,6 +101,8 @@
     orders: [],
     products: [],
     staffList: [],
+    closedDates: [],
+    nextOrderSeq: 1,
     unsavedCount: 0,
     expandedBakerProducts: new Set(),
   };
@@ -343,16 +355,35 @@
       .replace(/'/g, '&#39;');
   }
 
+  // ISO 8601 timestamp in Australia/Melbourne timezone (e.g. 2026-12-23T13:15:00+11:00)
   function nowTimestamp() {
     const d = new Date();
-    const date = getTodayISO();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${date} ${hh}:${mm}`;
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Australia/Melbourne',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+        timeZoneName: 'shortOffset',
+      }).formatToParts(d);
+      const get = (t) => (parts.find(p => p.type === t) || {}).value || '';
+      const tzRaw = get('timeZoneName'); // e.g. "GMT+11" or "GMT+10"
+      const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(tzRaw);
+      const offset = m
+        ? `${m[1]}${String(m[2]).padStart(2, '0')}:${m[3] || '00'}`
+        : '+11:00';
+      return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}${offset}`;
+    } catch {
+      return d.toISOString();
+    }
   }
 
   function getNextOrderNo() {
-    let maxNum = 0;
+    let maxNum = Math.max(0, (Number(state.nextOrderSeq) || 1) - 1);
     for (const o of state.orders) {
       const m = String(o.orderNo || '').match(/(\d+)/);
       if (m) {
@@ -361,6 +392,77 @@
       }
     }
     return `ORD-${String(maxNum + 1).padStart(4, '0')}`;
+  }
+
+  function isProductInCatalog(productName) {
+    const lower = String(productName || '').trim().toLowerCase();
+    if (!lower) return false;
+    return state.products.some(p => String(p.name || '').trim().toLowerCase() === lower);
+  }
+
+  function isValidAuPhone(raw) {
+    const clean = String(raw || '').replace(/[\s\-().]/g, '');
+    if (/^0\d{8,9}$/.test(clean)) return true;      // 9-10 digits starting with 0
+    if (/^\+61\d{8,9}$/.test(clean)) return true;   // +61 + 8-9 digits
+    return false;
+  }
+
+  function findNotesOptionKeywords(notes) {
+    const s = String(notes || '');
+    const matches = s.match(/\b(sesame|poppy|plain|mix|sandwich|toast|sliced?|unsliced)\b/gi);
+    return matches ? Array.from(new Set(matches.map(w => w.toLowerCase()))) : [];
+  }
+
+  function findDuplicateLineGroups(items) {
+    const map = new Map();
+    for (const it of items || []) {
+      const k = `${String(it.productName || '').trim().toLowerCase()}|${String(it.option || '').trim().toLowerCase()}|${String(it.unit || 'Each').trim().toLowerCase()}`;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(it);
+    }
+    return Array.from(map.values()).filter(g => g.length > 1);
+  }
+
+  function mergeDuplicateItems(items) {
+    const map = new Map();
+    const merged = [];
+    for (const it of items || []) {
+      const k = `${String(it.productName || '').trim().toLowerCase()}|${String(it.option || '').trim().toLowerCase()}|${String(it.unit || 'Each').trim().toLowerCase()}`;
+      if (map.has(k)) {
+        const target = map.get(k);
+        target.quantity = (Number(target.quantity) || 0) + (Number(it.quantity) || 0);
+        target.picked = !!(target.picked && it.picked);
+      } else {
+        const copy = { ...it };
+        map.set(k, copy);
+        merged.push(copy);
+      }
+    }
+    return merged.map((it, idx) => ({ ...it, lineNo: idx + 1 }));
+  }
+
+  function getClosedDateInfo(isoDate) {
+    const iso = String(isoDate || '').trim();
+    if (!iso) return null;
+    return (state.closedDates || []).find(c => c.date === iso) || null;
+  }
+
+  function persistClosedDates() {
+    localStorage.setItem(STORAGE_KEYS.CLOSED_DATES, JSON.stringify(state.closedDates || []));
+  }
+
+  function updateClosedDateInlineWarn() {
+    const dateEl = document.getElementById('delivery-date');
+    const warnEl = document.getElementById('closed-date-inline-warn');
+    if (!dateEl || !warnEl) return;
+    const info = getClosedDateInfo(dateEl.value);
+    if (info) {
+      warnEl.textContent = `⚠ Store is CLOSED on ${formatDisplayDate(info.date)}${info.label ? ' — ' + info.label : ''}. Confirmation required to save.`;
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.classList.add('hidden');
+      warnEl.textContent = '';
+    }
   }
 
   function findProductCategory(productName) {
@@ -384,9 +486,24 @@
   function loadState() {
     try {
       const savedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      state.orders = savedOrders ? JSON.parse(savedOrders) : [];
+      const parsed = savedOrders ? JSON.parse(savedOrders) : [];
+      state.orders = Array.isArray(parsed) ? parsed.map(normalizeRemoteOrder) : [];
     } catch {
       state.orders = [];
+    }
+
+    try {
+      const savedSeq = parseInt(localStorage.getItem(STORAGE_KEYS.NEXT_SEQ) || '1', 10);
+      state.nextOrderSeq = Number.isFinite(savedSeq) && savedSeq > 0 ? savedSeq : 1;
+    } catch {
+      state.nextOrderSeq = 1;
+    }
+
+    try {
+      const savedClosed = localStorage.getItem(STORAGE_KEYS.CLOSED_DATES);
+      state.closedDates = savedClosed ? JSON.parse(savedClosed) : DEFAULT_CLOSED_DATES.map(c => ({ ...c }));
+    } catch {
+      state.closedDates = DEFAULT_CLOSED_DATES.map(c => ({ ...c }));
     }
 
     try {
@@ -413,7 +530,7 @@
             'beesting bun mini', 'mini cupcake iced',
             'apple glen', 'wildberry & custard glen',
             'cheese & bacon twist', 'classic garlic twist', 'spinach & feta twist',
-            'white mini cobb loaf', 'tiger cob', 'red onion cobb', 'sourdough loaf', 'sourdough vienna',
+            'white mini cobb loaf', 'tiger cob', 'red onion cobb', 'sourdough loaf',
           ]);
           state.products = state.products.filter(
             p => !deprecatedSizeDupes.has(String(p.name || '').trim().toLowerCase())
@@ -1105,48 +1222,59 @@
       items,
     };
 
-    enforceOrderRulesAndProceed(draft, (approvedDraft) => {
-      const orderNo = getNextOrderNo();
-      const totalQty = approvedDraft.items.reduce((sum, it) => sum + it.quantity, 0);
+    checkDraftWarningsAndProceed(draft, (checkedDraft) => {
+      enforceOrderRulesAndProceed(checkedDraft, (approvedDraft) => {
+        const orderNo = getNextOrderNo();
+        const totalQty = approvedDraft.items.reduce((sum, it) => sum + it.quantity, 0);
+        const nowIso = nowTimestamp();
 
-      const newOrder = {
-        orderNo,
-        deliveryDate: approvedDraft.deliveryDate,
-        deliveryTime: approvedDraft.deliveryTime,
-        customerName: approvedDraft.customerName,
-        phone: approvedDraft.phone,
-        takenBy: approvedDraft.takenBy,
-        orderTotal: approvedDraft.orderTotal,
-        discount: approvedDraft.discount || '',
-        paid: approvedDraft.paid,
-        earlyApproved: approvedDraft.earlyApproved,
-        inPicking: false,
-        notes: approvedDraft.notes,
-        totalQty,
-        createdAt: nowTimestamp(),
-        items: approvedDraft.items,
-      };
+        const newOrder = {
+          orderNo,
+          deliveryDate: approvedDraft.deliveryDate,
+          deliveryTime: approvedDraft.deliveryTime,
+          customerName: approvedDraft.customerName,
+          phone: approvedDraft.phone,
+          takenBy: approvedDraft.takenBy,
+          orderTotal: approvedDraft.orderTotal,
+          discount: approvedDraft.discount || '',
+          paid: approvedDraft.paid,
+          earlyApproved: approvedDraft.earlyApproved,
+          inPicking: false,
+          delivered: false,
+          notes: approvedDraft.notes,
+          totalQty,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          items: approvedDraft.items,
+        };
 
-      state.orders.push(newOrder);
-      persistOrders(true);
-      if (window.DriveSync) window.DriveSync.queueUpsert(newOrder);
+        state.orders.push(newOrder);
+        const numMatch = /^ORD-(\d+)$/i.exec(orderNo);
+        if (numMatch) {
+          state.nextOrderSeq = Math.max(state.nextOrderSeq || 1, parseInt(numMatch[1], 10) + 1);
+          localStorage.setItem(STORAGE_KEYS.NEXT_SEQ, String(state.nextOrderSeq));
+        }
+        persistOrders(true);
+        if (window.DriveSync) window.DriveSync.queueUpsert(newOrder);
 
-      // Reset customer fields, Staff PIN & 4 rows
-      custNameEl.value = '';
-      phoneEl.value = '';
-      if (staffPinEl) staffPinEl.value = '';
-      if (staffPinStatusEl) {
-        staffPinStatusEl.className = 'staff-pin-status hidden';
-        staffPinStatusEl.textContent = '';
-      }
-      if (discountEl) discountEl.value = '';
-      notesEl.value = '';
-      setNewOrderPaidUI(null);
-      resetOrderRows();
-      updateHeaderAndBadges();
+        // Reset customer fields, Staff PIN & 4 rows
+        custNameEl.value = '';
+        phoneEl.value = '';
+        if (staffPinEl) staffPinEl.value = '';
+        if (staffPinStatusEl) {
+          staffPinStatusEl.className = 'staff-pin-status hidden';
+          staffPinStatusEl.textContent = '';
+        }
+        if (discountEl) discountEl.value = '';
+        notesEl.value = '';
+        setNewOrderPaidUI(null);
+        resetOrderRows();
+        updateClosedDateInlineWarn();
+        updateHeaderAndBadges();
 
-      showToast(`Saved ${orderNo} (${totalQty} items)`);
-      openOrderSavedPrompt(orderNo);
+        showToast(`Saved ${orderNo} (${totalQty} items)`);
+        openOrderSavedPrompt(orderNo);
+      });
     });
   }
 
@@ -1187,6 +1315,102 @@
       btn.classList.add('unpaid');
       btn.textContent = 'Not Paid';
     }
+  }
+
+  // Unified Pre-Save Quality & Safety Warnings (Req #3, #4, #5, #6, #8)
+  // Never hard-blocks: staff can always merge duplicates, go back, or confirm & save anyway.
+  function checkDraftWarningsAndProceed(draft, onProceed) {
+    const warnings = [];
+    const dupGroups = findDuplicateLineGroups(draft.items);
+    if (dupGroups.length > 0) {
+      const dupText = dupGroups
+        .map(g => `${g.length}× "${formatItemDisplay(g[0])}" (${g.map(x => x.quantity).join(' + ')} = ${g.reduce((s, x) => s + x.quantity, 0)})`)
+        .join('; ');
+      warnings.push({
+        type: 'danger',
+        title: 'Duplicate Item Lines Detected',
+        detail: `${dupText}. You can merge them into one line automatically or keep them separate.`,
+      });
+    }
+
+    const closedInfo = getClosedDateInfo(draft.deliveryDate);
+    if (closedInfo) {
+      warnings.push({
+        type: 'danger',
+        title: `Store Closed on ${formatDisplayDate(closedInfo.date)}`,
+        detail: `${closedInfo.label || 'Store Closed'}. Please double-check the pickup date with the customer before saving.`,
+      });
+    }
+
+    if (!isValidAuPhone(draft.phone)) {
+      warnings.push({
+        type: 'warn',
+        title: 'Phone Number Looks Incomplete',
+        detail: `"${draft.phone}" does not match a 9–10 digit Australian number starting with 0 or +61.`,
+      });
+    }
+
+    const noteKw = findNotesOptionKeywords(draft.notes);
+    if (noteKw.length > 0) {
+      warnings.push({
+        type: 'warn',
+        title: 'Options Written in Notes',
+        detail: `Notes contains "${noteKw.join(', ')}". Please select Topping/Slice option buttons on each item row (and split rows by topping) so Baker Mode counts accurately.`,
+      });
+    }
+
+    const offCatalog = Array.from(
+      new Set((draft.items || []).filter(it => !isProductInCatalog(it.productName)).map(it => it.productName))
+    );
+    if (offCatalog.length > 0) {
+      warnings.push({
+        type: 'warn',
+        title: 'Product Not in Catalog',
+        detail: `Not found in Products list: ${offCatalog.join(', ')}.`,
+      });
+    }
+
+    if (warnings.length === 0) {
+      onProceed(draft);
+      return;
+    }
+
+    const warningsHtml = warnings.map(w => `
+      <div class="rule-alert-box ${w.type}" style="margin-bottom:8px;">
+        <strong>${escapeHtml(w.title)}:</strong> ${escapeHtml(w.detail)}
+      </div>
+    `).join('');
+
+    const mergeBtnHtml = dupGroups.length > 0
+      ? `<button type="button" class="btn-primary" id="warn-merge-save">Merge Duplicate Items &amp; Continue</button>`
+      : '';
+
+    const sheet = openModal(`
+      <div class="modal-header">
+        <h2 class="modal-title">Please Check Before Saving (${warnings.length})</h2>
+        <button type="button" class="modal-close" data-close-modal>×</button>
+      </div>
+      ${warningsHtml}
+      <div class="modal-btn-stack">
+        ${mergeBtnHtml}
+        <button type="button" class="${dupGroups.length > 0 ? 'btn-amber' : 'btn-primary'}" id="warn-confirm-save">${dupGroups.length > 0 ? 'Keep Separate &amp; Save Anyway' : 'Confirm &amp; Save Anyway'}</button>
+        <button type="button" class="btn-outline" data-close-modal>Go Back &amp; Edit</button>
+      </div>
+    `);
+
+    sheet.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+    const mergeBtn = sheet.querySelector('#warn-merge-save');
+    if (mergeBtn) {
+      mergeBtn.addEventListener('click', () => {
+        draft.items = mergeDuplicateItems(draft.items);
+        closeModal();
+        onProceed(draft);
+      });
+    }
+    sheet.querySelector('#warn-confirm-save').addEventListener('click', () => {
+      closeModal();
+      onProceed(draft);
+    });
   }
 
   // Enforces Store Rules:
@@ -1332,13 +1556,23 @@
     const pickingOrders = allDayOrders.filter(isOrderInPicking);
     const readyOrders = allDayOrders.filter(isOrderReady);
     const doneOrders = allDayOrders.filter(isOrderDone);
+    const unpaidDayOrders = allDayOrders.filter(o => !o.paid);
 
-    // Update Overview + 3-step workflow counts & active state
+    // Update Overview + Unpaid Counter + 3-step workflow counts & active state
     document.getElementById('count-subtab-all').textContent = String(allDayOrders.length);
     document.getElementById('count-subtab-picking').textContent = String(pickingOrders.length);
     document.getElementById('count-subtab-ready').textContent = String(readyOrders.length);
     const doneCountEl = document.getElementById('count-subtab-done');
     if (doneCountEl) doneCountEl.textContent = String(doneOrders.length);
+
+    const unpaidBtn = document.getElementById('btn-filter-unpaid');
+    const unpaidCountEl = document.getElementById('count-unpaid-day');
+    if (unpaidCountEl) unpaidCountEl.textContent = String(unpaidDayOrders.length);
+    if (unpaidBtn) {
+      unpaidBtn.classList.toggle('has-unpaid', unpaidDayOrders.length > 0);
+      unpaidBtn.classList.toggle('active', !!state.unpaidOnly);
+      unpaidBtn.setAttribute('aria-pressed', state.unpaidOnly ? 'true' : 'false');
+    }
 
     document.querySelectorAll('#staff-subtabs [data-subtab]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.subtab === state.staffSubTab);
@@ -1349,7 +1583,15 @@
     else if (state.staffSubTab === 'ready') orders = readyOrders;
     else if (state.staffSubTab === 'done') orders = doneOrders;
 
+    if (state.unpaidOnly) {
+      orders = orders.filter(o => !o.paid);
+    }
+
     if (orders.length === 0) {
+      if (state.unpaidOnly) {
+        container.innerHTML = `<div class="empty-state">All orders in this view for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong> are <strong>Paid</strong>!</div>`;
+        return;
+      }
       const emptyMsgs = {
         all: `No orders found for <strong>${escapeHtml(formatDisplayDate(state.selectedDate))}</strong>.`,
         picking: `No orders currently in <strong>1. Picking</strong>. Tap any orange order in <strong>All Orders</strong> to start picking.`,
@@ -1869,22 +2111,35 @@
         return;
       }
 
-      order.customerName = newName;
-      order.phone = newPhone;
-      order.deliveryDate = newDate;
-      order.deliveryTime = newTime;
-      order.discount = newDiscount;
-      order.paid = editPaid;
-      order.takenBy = newStaff;
-      order.notes = newNotes;
-      order.items = newItems;
-      order.totalQty = newItems.reduce((s, i) => s + i.quantity, 0);
+      const editDraft = {
+        deliveryDate: newDate,
+        deliveryTime: newTime,
+        customerName: newName,
+        phone: newPhone,
+        takenBy: newStaff,
+        notes: newNotes,
+        items: newItems,
+      };
 
-      persistOrders(true);
-      if (window.DriveSync) window.DriveSync.queueUpsert(order);
-      closeModal();
-      renderOrdersTab();
-      showToast(`Updated ${order.orderNo}`);
+      checkDraftWarningsAndProceed(editDraft, (checked) => {
+        order.customerName = checked.customerName;
+        order.phone = checked.phone;
+        order.deliveryDate = checked.deliveryDate;
+        order.deliveryTime = checked.deliveryTime;
+        order.discount = newDiscount;
+        order.paid = editPaid;
+        order.takenBy = checked.takenBy;
+        order.notes = checked.notes;
+        order.items = checked.items;
+        order.totalQty = checked.items.reduce((s, i) => s + i.quantity, 0);
+        order.updatedAt = nowTimestamp();
+
+        persistOrders(true);
+        if (window.DriveSync) window.DriveSync.queueUpsert(order);
+        closeModal();
+        renderOrdersTab();
+        showToast(`Updated ${order.orderNo}`);
+      });
     });
   }
 
@@ -2728,7 +2983,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.3.4',
+      version: '1.5.0',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -3141,6 +3396,22 @@
       });
     });
 
+    const unpaidFilterBtn = document.getElementById('btn-filter-unpaid');
+    if (unpaidFilterBtn) {
+      unpaidFilterBtn.addEventListener('click', () => {
+        state.unpaidOnly = !state.unpaidOnly;
+        renderOrdersTab();
+      });
+    }
+
+    const delDateInput = document.getElementById('delivery-date');
+    if (delDateInput) {
+      delDateInput.addEventListener('change', updateClosedDateInlineWarn);
+      updateClosedDateInlineWarn();
+    }
+
+    initClosedDatesManager();
+
     document.getElementById('btn-add-item').addEventListener('click', () => {
       const list = document.getElementById('order-items-list');
       const newRow = createOrderItemRow();
@@ -3335,6 +3606,80 @@
     return s;
   }
 
+  function renderClosedDatesManager() {
+    const listEl = document.getElementById('closed-dates-list');
+    const countEl = document.getElementById('closed-dates-count');
+    if (countEl) countEl.textContent = String((state.closedDates || []).length);
+    if (!listEl) return;
+
+    const sorted = [...(state.closedDates || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if (sorted.length === 0) {
+      listEl.innerHTML = `<div style="font-size:12px;color:var(--text-muted);">No closed dates configured.</div>`;
+      return;
+    }
+    listEl.innerHTML = sorted.map(c => `
+      <div class="closed-date-item">
+        <span>${escapeHtml(formatDisplayDate(c.date))} (${escapeHtml(c.date)})${c.label ? ' — ' + escapeHtml(c.label) : ''}</span>
+        <button type="button" class="closed-date-del" data-del-closed="${escapeHtml(c.date)}" aria-label="Remove closed date">×</button>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-del-closed]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dt = btn.dataset.delClosed;
+        state.closedDates = (state.closedDates || []).filter(c => c.date !== dt);
+        persistClosedDates();
+        renderClosedDatesManager();
+        updateClosedDateInlineWarn();
+        showToast(`Removed closed date ${dt}`);
+      });
+    });
+  }
+
+  function initClosedDatesManager() {
+    renderClosedDatesManager();
+    const addBtn = document.getElementById('btn-add-closed-date');
+    const dateIn = document.getElementById('new-closed-date');
+    const lblIn = document.getElementById('new-closed-label');
+    if (addBtn && dateIn) {
+      addBtn.addEventListener('click', () => {
+        const d = (dateIn.value || '').trim();
+        if (!d) {
+          showToast('Please pick a date first.');
+          return;
+        }
+        const label = (lblIn ? lblIn.value.trim() : '') || 'Store Closed';
+        if ((state.closedDates || []).some(c => c.date === d)) {
+          showToast(`${d} is already in Closed Dates.`);
+          return;
+        }
+        state.closedDates.push({ date: d, label });
+        persistClosedDates();
+        dateIn.value = '';
+        if (lblIn) lblIn.value = '';
+        renderClosedDatesManager();
+        updateClosedDateInlineWarn();
+        showToast(`Added closed date ${d}`);
+      });
+    }
+  }
+
+  function parseTimestampMs(val) {
+    if (!val) return 0;
+    const s = String(val).trim();
+    const t = Date.parse(s);
+    return isNaN(t) ? 0 : t;
+  }
+
+  function normalizeRemoteTimestamp(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s;
+    const t = Date.parse(s);
+    if (!isNaN(t)) return new Date(t).toISOString();
+    return s;
+  }
+
   function normalizeRemoteOrder(ro) {
     if (!ro || typeof ro !== 'object') return ro;
     return {
@@ -3342,48 +3687,91 @@
       deliveryDate: normalizeRemoteDateISO(ro.deliveryDate),
       deliveryTime: normalizeRemoteTimeHHMM(ro.deliveryTime),
       phone: normalizeRemotePhone(ro.phone),
+      createdAt: normalizeRemoteTimestamp(ro.createdAt),
+      updatedAt: normalizeRemoteTimestamp(ro.updatedAt),
     };
   }
 
-  function mergeRemoteDriveOrders({ orders: remoteOrders, deletedOrderNos, pendingQueue }) {
+  function mergeRemoteDriveOrders({ orders: remoteOrders, deletedOrderNos, pendingQueue, silent }) {
     const deletedSet = new Set(deletedOrderNos || []);
     const pendingDeletes = (pendingQueue && pendingQueue.deletes) || {};
     const pendingUpserts = (pendingQueue && pendingQueue.upserts) || {};
 
     const localByNo = new Map((state.orders || []).map(o => [o.orderNo, o]));
-    const mergedMap = new Map();
+    const remoteByNo = new Map();
     for (const rawOrder of remoteOrders || []) {
       const ro = normalizeRemoteOrder(rawOrder);
       if (!ro || !ro.orderNo) continue;
-      if (deletedSet.has(ro.orderNo) || pendingDeletes[ro.orderNo]) continue;
-      // Preserve local delivered state if remote Apps Script hasn't added Delivered column yet
-      const prevLocal = localByNo.get(ro.orderNo);
-      if (ro.delivered === undefined && prevLocal && prevLocal.delivered) {
-        ro.delivered = true;
-        ro.deliveredAt = prevLocal.deliveredAt || '';
-      }
-      mergedMap.set(ro.orderNo, ro);
+      remoteByNo.set(ro.orderNo, ro);
     }
-    // Keep any still-pending local edits on top
+
+    const mergedMap = new Map();
+    const addedFromSheet = [];
+    const updatedFromSheet = [];
+    const conflicts = [];
+
+    // 1. Pull ALL active orders from Google Sheet (even if historical Deleted_Orders had that ID!)
+    for (const [orderNo, ro] of remoteByNo.entries()) {
+      if (pendingDeletes[orderNo]) continue;
+
+      const localPrev = localByNo.get(orderNo);
+      const pendingLocal = pendingUpserts[orderNo];
+
+      // Preserve local delivered state if remote Apps Script hasn't added Delivered column yet
+      if (ro.delivered === undefined && localPrev && localPrev.delivered) {
+        ro.delivered = true;
+        ro.deliveredAt = localPrev.deliveredAt || '';
+      }
+
+      if (!localPrev) {
+        mergedMap.set(orderNo, ro);
+        addedFromSheet.push(orderNo);
+      } else if (pendingLocal) {
+        const localTs = parseTimestampMs(pendingLocal.updatedAt);
+        const remoteTs = parseTimestampMs(ro.updatedAt);
+        const differs = JSON.stringify(pendingLocal.items || []) !== JSON.stringify(ro.items || []) ||
+          pendingLocal.deliveryDate !== ro.deliveryDate ||
+          pendingLocal.deliveryTime !== ro.deliveryTime ||
+          pendingLocal.paid !== ro.paid;
+        if (differs) conflicts.push(orderNo);
+        mergedMap.set(orderNo, remoteTs > localTs ? ro : pendingLocal);
+      } else {
+        const localTs = parseTimestampMs(localPrev.updatedAt);
+        const remoteTs = parseTimestampMs(ro.updatedAt);
+        if (remoteTs > localTs || localPrev.deliveryDate !== ro.deliveryDate || localPrev.deliveryTime !== ro.deliveryTime || localPrev.paid !== ro.paid || (localPrev.items || []).length !== (ro.items || []).length) {
+          mergedMap.set(orderNo, ro);
+          if (remoteTs > localTs) updatedFromSheet.push(orderNo);
+        } else {
+          mergedMap.set(orderNo, localPrev);
+        }
+      }
+    }
+
+    // 2. Keep local-only orders that were NOT deleted on the Sheet (never lose local orders!)
+    for (const [orderNo, lo] of localByNo.entries()) {
+      if (mergedMap.has(orderNo) || pendingDeletes[orderNo]) continue;
+      if (deletedSet.has(orderNo) && !pendingUpserts[orderNo]) continue;
+      mergedMap.set(orderNo, lo);
+    }
+
+    // 3. Apply any newly queued local upserts not yet on Sheet
     for (const id of Object.keys(pendingUpserts)) {
-      if (!deletedSet.has(id) && !pendingDeletes[id]) {
+      if (!mergedMap.has(id) && !pendingDeletes[id]) {
         mergedMap.set(id, pendingUpserts[id]);
       }
     }
 
     state.orders = Array.from(mergedMap.values());
 
-    // Advance nextOrderSeq past the highest orderNo on Drive + deleted history
-    let maxSeq = state.nextOrderSeq - 1;
-    const scanIds = [...mergedMap.keys(), ...deletedSet];
+    // 4. Advance Next Order ID from the maximum Order_No across BOTH sides + Deleted_Orders
+    let maxSeq = Math.max(0, (Number(state.nextOrderSeq) || 1) - 1);
+    const scanIds = [...mergedMap.keys(), ...remoteByNo.keys(), ...deletedSet];
     for (const id of scanIds) {
       const m = /^ORD-(\d+)$/i.exec(String(id || ''));
       if (m) maxSeq = Math.max(maxSeq, parseInt(m[1], 10));
     }
-    if (maxSeq >= state.nextOrderSeq) {
-      state.nextOrderSeq = maxSeq + 1;
-      localStorage.setItem(STORAGE_KEYS.NEXT_SEQ, String(state.nextOrderSeq));
-    }
+    state.nextOrderSeq = maxSeq + 1;
+    localStorage.setItem(STORAGE_KEYS.NEXT_SEQ, String(state.nextOrderSeq));
 
     persistOrders(false);
     markSynced();
@@ -3391,6 +3779,23 @@
     renderOrdersTab();
     renderDbTab();
     renderHomeOrdersBanner();
+
+    const notes = [];
+    if (addedFromSheet.length > 0) notes.push(`+${addedFromSheet.length} from Sheet (${addedFromSheet.slice(0, 3).join(', ')})`);
+    if (updatedFromSheet.length > 0) notes.push(`${updatedFromSheet.length} updated from Sheet`);
+    if (conflicts.length > 0) notes.push(`⚠ ${conflicts.length} conflict(s) resolved by latest Updated_At (${conflicts.join(', ')})`);
+    const summaryNote = notes.join(' · ');
+
+    if (window.DriveSync && typeof window.DriveSync.setLastSyncNote === 'function') {
+      window.DriveSync.setLastSyncNote(summaryNote);
+    }
+    if (summaryNote && !silent) {
+      showToast(summaryNote);
+    } else if (addedFromSheet.length > 0 || conflicts.length > 0) {
+      showToast(summaryNote);
+    }
+
+    return { addedFromSheet, updatedFromSheet, conflicts };
   }
 
   function renderDriveSyncUI() {
@@ -3438,7 +3843,8 @@
       if (st.lastSyncIso) {
         const dt = new Date(st.lastSyncIso);
         const hhmm = isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
-        meta.textContent = hhmm ? `Last synced at ${hhmm}` : 'Up to date with Google Drive';
+        const base = hhmm ? `Last synced at ${hhmm}` : 'Up to date with Google Drive';
+        meta.textContent = st.lastSyncNote ? `${base} · ${st.lastSyncNote}` : base;
       } else {
         meta.textContent = 'Connected — tap Sync Now to initialize Drive database';
       }
@@ -3558,14 +3964,17 @@
 
     const todayQty = todayOrders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
     const tomorrowQty = tomorrowOrders.reduce((s, o) => s + (Number(o.totalQty) || 0), 0);
+    const todayUnpaid = todayOrders.filter(o => !o.paid).length;
+    const tomorrowUnpaid = tomorrowOrders.filter(o => !o.paid).length;
     const isRinging = !!(window.OrderAlarm && window.OrderAlarm.isRinging && window.OrderAlarm.isRinging());
 
     let rowsHtml = '';
     if (todayOrders.length > 0) {
+      const unpaidTag = todayUnpaid > 0 ? `<span class="home-unpaid-tag">${todayUnpaid} Unpaid</span>` : '';
       rowsHtml += `
         <div class="home-banner-row">
           <div class="home-banner-row-info">
-            <div class="home-banner-day">TODAY (${escapeHtml(fmtShortDate(todayISO))}) — ${todayOrders.length} order(s) · ${todayQty} items</div>
+            <div class="home-banner-day">TODAY (${escapeHtml(fmtShortDate(todayISO))}) — ${todayOrders.length} order(s) · ${todayQty} items${unpaidTag}</div>
             <div class="home-banner-preview">${escapeHtml(fmtPreview(todayOrders))}</div>
           </div>
           <button type="button" class="home-banner-btn" data-jump-date="${escapeHtml(todayISO)}">View →</button>
@@ -3573,10 +3982,11 @@
       `;
     }
     if (tomorrowOrders.length > 0) {
+      const unpaidTag = tomorrowUnpaid > 0 ? `<span class="home-unpaid-tag">${tomorrowUnpaid} Unpaid</span>` : '';
       rowsHtml += `
         <div class="home-banner-row tomorrow">
           <div class="home-banner-row-info">
-            <div class="home-banner-day">TOMORROW (${escapeHtml(fmtShortDate(tomorrowISO))}) — ${tomorrowOrders.length} order(s) · ${tomorrowQty} items</div>
+            <div class="home-banner-day">TOMORROW (${escapeHtml(fmtShortDate(tomorrowISO))}) — ${tomorrowOrders.length} order(s) · ${tomorrowQty} items${unpaidTag}</div>
             <div class="home-banner-preview">${escapeHtml(fmtPreview(tomorrowOrders))}</div>
           </div>
           <button type="button" class="home-banner-btn" data-jump-date="${escapeHtml(tomorrowISO)}">View →</button>

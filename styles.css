@@ -2604,3 +2604,127 @@ textarea {
   font-weight: 600;
   margin-top: 2px;
 }
+
+/* =========================================================
+   UNPAID FILTER PILL + CLOSED DATES WARNING & MANAGER
+   ========================================================= */
+.overview-unpaid-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.overview-unpaid-row .overview-all-btn {
+  flex: 1;
+}
+
+.unpaid-filter-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #F5C2BE;
+  background: #FFF7F6;
+  color: #B42318;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.unpaid-filter-btn.has-unpaid {
+  background: #FEF2F2;
+  border-color: #DC2626;
+}
+
+.unpaid-filter-btn.active {
+  background: #B42318;
+  border-color: #B42318;
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(180, 35, 24, 0.28);
+}
+
+.unpaid-count-badge {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: #FEE2E2;
+  color: #B42318;
+}
+
+.unpaid-filter-btn.active .unpaid-count-badge {
+  background: #FFFFFF;
+  color: #B42318;
+}
+
+.closed-date-inline-warn {
+  margin: -4px 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #FEF2F2;
+  border: 1.5px solid #DC2626;
+  color: #991B1B;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.closed-dates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.closed-date-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  font-size: 12.5px;
+  color: #7F1D1D;
+  font-weight: 700;
+}
+
+.closed-date-del {
+  border: none;
+  background: transparent;
+  color: #B91C1C;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.closed-date-add-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.closed-date-add-row input {
+  flex: 1;
+  min-width: 110px;
+}
+
+.home-unpaid-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+}

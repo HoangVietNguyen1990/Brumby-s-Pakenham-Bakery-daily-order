@@ -687,5 +687,25 @@ window.DEFAULT_BRUMBYS_PRODUCTS = [
   {
     "name": "White Tiger Loaf",
     "category": "Vegan"
+  },
+  {
+    "name": "Cheese Loaf",
+    "category": "Bread"
+  },
+  {
+    "name": "Fresh Dough",
+    "category": "Bread"
+  },
+  {
+    "name": "Mini Cupcakes",
+    "category": "Sweet"
+  },
+  {
+    "name": "Munchie Grain Sandwich",
+    "category": "Bread"
+  },
+  {
+    "name": "Sourdough Vienna",
+    "category": "Bread"
   }
 ];

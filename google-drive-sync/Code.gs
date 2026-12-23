@@ -31,6 +31,16 @@ const DELETED_HEADERS = [
 
 const PRODUCTS_HEADERS = ['Product_Name', 'Category'];
 
+function nowMelbourneISO() {
+  return Utilities.formatDate(new Date(), 'Australia/Melbourne', "yyyy-MM-dd'T'HH:mm:ssXXX");
+}
+
+function parseTimestampMs(val) {
+  if (!val) return 0;
+  const t = Date.parse(String(val));
+  return isNaN(t) ? 0 : t;
+}
+
 function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -189,8 +199,8 @@ function writeOrdersAndItems(ss, ordersMap) {
       o.inPicking ? 'YES' : 'NO',
       totalQty,
       o.notes || '',
-      o.createdAt || '',
-      o.updatedAt || new Date().toISOString(),
+      o.createdAt || nowMelbourneISO(),
+      o.updatedAt || nowMelbourneISO(),
       JSON.stringify(items),
       o.delivered ? 'YES' : 'NO'
     ]);
@@ -312,13 +322,20 @@ function doPost(e) {
       }
     }
 
-    // 2. Process upserts (ignore any orderNo already deleted on server)
+    // 2. Process upserts (merge by Updated_At; if order already exists in live Orders, allow updates even if historical Deleted_Orders had that ID)
     const upserts = Array.isArray(body.upserts) ? body.upserts : [];
     for (let i = 0; i < upserts.length; i++) {
       const o = upserts[i];
       const orderNo = String(o && o.orderNo ? o.orderNo : '').trim();
-      if (!orderNo || deletedSet[orderNo]) continue;
-      o.updatedAt = o.updatedAt || new Date().toISOString();
+      if (!orderNo) continue;
+      const existing = ordersMap[orderNo];
+      if (!existing && deletedSet[orderNo]) continue;
+      const incomingTs = parseTimestampMs(o.updatedAt);
+      const existingTs = existing ? parseTimestampMs(existing.updatedAt) : 0;
+      if (existing && existingTs > 0 && incomingTs > 0 && existingTs > incomingTs) {
+        continue; // Keep newer Sheet version
+      }
+      o.updatedAt = o.updatedAt || nowMelbourneISO();
       ordersMap[orderNo] = o;
       changed = true;
     }
