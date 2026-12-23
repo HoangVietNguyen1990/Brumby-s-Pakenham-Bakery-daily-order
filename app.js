@@ -2589,14 +2589,10 @@
       state.staffSubTab = 'done';
     } else if (isOrderReady(found)) {
       state.staffSubTab = 'ready';
-    } else {
-      if (!found.inPicking) {
-        found.inPicking = true;
-        found.updatedAt = nowTimestamp();
-        persistOrders(false);
-        if (window.DriveSync) window.DriveSync.queueUpsert(found);
-      }
+    } else if (isOrderInPicking(found)) {
       state.staffSubTab = 'picking';
+    } else {
+      state.staffSubTab = 'all';
     }
     switchTab('orders');
     openOrderPopup(found.orderNo);
@@ -2611,36 +2607,29 @@
       o => String(o.orderNo || '').toLowerCase() === targetOrderNo.toLowerCase()
     );
 
-    let found = findTarget();
-    if (found) {
-      openDeepLinkedOrder(found);
-      return;
-    }
-
-    // Not in local cache yet (e.g. scanned with phone camera into Chrome) -> auto-pull from Google Drive!
-    if (window.DriveSync && window.DriveSync.isConfigured()) {
+    // ALWAYS pull fresh data from Google Drive first when online so stale local browser cache never shows an old order!
+    if (window.DriveSync && window.DriveSync.isConfigured() && navigator.onLine !== false) {
       openModal(`
         <div class="modal-header">
           <h2 class="modal-title">Loading ${escapeHtml(targetOrderNo)}...</h2>
         </div>
         <div class="rule-alert-box" style="background:#F0F7EB;border-color:#436026;color:#163D2B;">
-          Fetching latest orders from Google Drive for <strong>${escapeHtml(targetOrderNo)}</strong>...
+          Fetching latest order details from Google Drive for <strong>${escapeHtml(targetOrderNo)}</strong>...
         </div>
       `);
 
       try {
-        await window.DriveSync.syncNow({ silent: true });
+        await window.DriveSync.syncNow({ silent: true, pushAllLocal: false });
       } catch {
-        // handled below
+        // fallback to local cache below if offline
       }
       closeModal();
+    }
 
-      found = findTarget();
-      if (found) {
-        openDeepLinkedOrder(found);
-        showToast(`Loaded ${found.orderNo} from Google Drive!`);
-        return;
-      }
+    const found = findTarget();
+    if (found) {
+      openDeepLinkedOrder(found);
+      return;
     }
 
     switchTab('db');
@@ -3305,7 +3294,7 @@
   async function handleFullBackupJson() {
     const payload = {
       app: 'brumbys-pakenham-daily-order',
-      version: '1.6.1',
+      version: '1.6.2',
       exportedAt: new Date().toISOString(),
       orders: state.orders,
       products: state.products,
@@ -4214,7 +4203,7 @@
           return;
         }
         const res = await window.DriveSync.syncNow({
-          pushAllLocal: !window.DriveSync.getStatus().lastSyncIso && state.orders.length > 0,
+          pushAllLocal: false,
           includeProducts: true,
         });
         if (res && res.ok) {
@@ -4252,7 +4241,7 @@
         if (val) {
           showToast('Saved URL — connecting to Google Drive...');
           const res = await window.DriveSync.syncNow({
-            pushAllLocal: state.orders.length > 0,
+            pushAllLocal: false,
             includeProducts: true,
           });
           if (res && res.ok) {

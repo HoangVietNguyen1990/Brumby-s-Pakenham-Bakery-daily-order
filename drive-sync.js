@@ -257,12 +257,11 @@
       }
     }, 45000);
 
-    // Initial startup auto-sync (creates Drive DB on first run & pulls shared shop orders)
+    // Initial startup auto-sync: ALWAYS pull-only from Google Drive first (never blindly push stale local cache!)
     if (isConfigured()) {
       setTimeout(() => {
-        const hasLocal = (getLocalOrders() || []).length > 0;
-        syncNow({ silent: true, pushAllLocal: !getLastSyncIso() && hasLocal, includeProducts: !getLastSyncIso() });
-      }, 800);
+        syncNow({ silent: true, pushAllLocal: false, includeProducts: false });
+      }, 600);
     }
     onStateChange();
   }
